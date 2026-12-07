@@ -1,0 +1,15 @@
+# Maven
+target/
+
+# IntelliJ e VS Code
+.idea/
+*.iml
+.vscode/
+
+# Dados e registos locais
+data/
+logs/
+
+# Sistema
+Thumbs.db
+.DS_Store

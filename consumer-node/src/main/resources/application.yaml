@@ -1,0 +1,15 @@
+server:
+  port: ${PORT:8101}
+
+spring:
+  application:
+    name: consumer-node
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+energia:
+  node-id: ${NODE_ID:node-a}

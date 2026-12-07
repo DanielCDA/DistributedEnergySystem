@@ -1,0 +1,11 @@
+server:
+  port: 8200
+
+spring:
+  application:
+    name: coordinator
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: coordinator
+      auto-offset-reset: earliest
