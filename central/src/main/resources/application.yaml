@@ -7,5 +7,21 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     consumer:
-      group-id: central
       auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+
+energia:
+  sim:
+    seconds-per-hour: ${SIM_SECONDS_PER_HOUR:10}
+
+central:
+  production-capacity-kw: ${CENTRAL_PRODUCTION_CAPACITY_KW:20}
+  production-load-factor: ${CENTRAL_PRODUCTION_LOAD_FACTOR:0.5}
+  storage-capacity-kwh: ${CENTRAL_STORAGE_CAPACITY_KWH:100}
+  stored-kwh: ${CENTRAL_STORED_KWH:60}
+  min-reserve-kwh: ${CENTRAL_MIN_RESERVE_KWH:20}
+  supply-limit-kw: ${CENTRAL_SUPPLY_LIMIT_KW:15}

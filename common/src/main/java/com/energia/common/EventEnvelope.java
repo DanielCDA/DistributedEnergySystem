@@ -28,4 +28,8 @@ public record EventEnvelope(
         return new EventEnvelope(UUID.randomUUID().toString(), eventType, nodeId, sequence,
                 Instant.now().toString(), null, payload);
     }
+
+    public EventEnvelope withCorrelationId(String correlationId) {
+        return new EventEnvelope(eventId, eventType, nodeId, sequence, occurredAt, correlationId, payload);
+    }
 }

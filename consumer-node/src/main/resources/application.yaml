@@ -1,15 +1,31 @@
 server:
   port: ${PORT:8101}
+  error:
+    include-message: always
 
 spring:
   application:
     name: consumer-node
+  datasource:
+    url: jdbc:h2:file:./data/${NODE_ID:node-a}
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     producer:
       acks: all
       properties:
         enable.idempotence: true
+        max.block.ms: 3000
 
 energia:
   node-id: ${NODE_ID:node-a}
+  node-priority: ${NODE_PRIORITY:3}
+  sim:
+    seconds-per-hour: ${SIM_SECONDS_PER_HOUR:10}
+    # Hora simulada fixa (12 = meio-dia, o painel solar produz ao maximo).
+    # Usa -1 para o relogio andar (24 horas simuladas = 4 minutos reais).
+    fixed-hour: ${SIM_FIXED_HOUR:12}

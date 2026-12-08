@@ -20,14 +20,19 @@ public class EventPublisher {
     }
 
     public void publish(String topic, String key, EventEnvelope event) {
-        kafkaTemplate.send(topic, key, Json.toJson(event)).whenComplete((result, error) -> {
-            if (error != null) {
-                log.error("Falha ao publicar {} em {}: {}", event.eventType(), topic, error.getMessage());
-            } else {
-                log.info("Publicado {} em {} (chave {}, particao {}, offset {})",
-                        event.eventType(), topic, key,
-                        result.getRecordMetadata().partition(), result.getRecordMetadata().offset());
-            }
-        });
+        try {
+            kafkaTemplate.send(topic, key, Json.toJson(event)).whenComplete((result, error) -> {
+                if (error != null) {
+                    log.warn("Falha ao publicar {} em {}: {}", event.eventType(), topic, error.getMessage());
+                } else {
+                    log.debug("Publicado {} em {} (chave {}, particao {}, offset {})",
+                            event.eventType(), topic, key,
+                            result.getRecordMetadata().partition(), result.getRecordMetadata().offset());
+                }
+            });
+        } catch (Exception e) {
+            // Kafka indisponivel: o no continua a funcionar e tenta de novo no proximo ciclo
+            log.warn("Nao foi possivel publicar {} em {}: {}", event.eventType(), topic, e.getMessage());
+        }
     }
 }

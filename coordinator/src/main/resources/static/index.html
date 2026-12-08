@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coordinator</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 24px; background: #f4f6f9; color: #1b2430; }
+  h1 { color: #1f3a5f; margin: 0 0 4px 0; }
+  h2 { color: #1f3a5f; margin-top: 24px; }
+  .sub { color: #5f6b7a; margin-bottom: 16px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; }
+  .card { background: #fff; border: 1px solid #c9d3e0; border-radius: 8px; padding: 10px 16px; min-width: 150px; }
+  .card .t { font-size: 12px; color: #5f6b7a; }
+  .card .v { font-size: 22px; font-weight: 600; }
+  .pos { color: #2e7d32; }
+  .neg { color: #b3261e; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { border: 1px solid #c9d3e0; padding: 6px 8px; text-align: left; font-size: 14px; }
+  th { background: #1f3a5f; color: #fff; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+  .SURPLUS { background: #e6f4ea; color: #2e7d32; }
+  .DEFICIT { background: #fde7e9; color: #b3261e; }
+  .BALANCED { background: #eceff3; color: #5f6b7a; }
+  .AVAILABLE { background: #e6f4ea; color: #2e7d32; }
+  .UNAVAILABLE { background: #fde7e9; color: #b3261e; }
+  td.small { font-size: 12px; color: #5f6b7a; }
+</style>
+</head>
+<body>
+
+<h1>Coordinator</h1>
+<div class="sub">Estado global da rede, calculado a partir dos eventos Kafka dos Consumer Nodes.</div>
+
+<div class="cards">
+  <div class="card"><div class="t">Nos disponiveis</div><div class="v" id="nodesCount">-</div></div>
+  <div class="card"><div class="t">Excedente total</div><div class="v pos" id="surplus">-</div></div>
+  <div class="card"><div class="t">Defice total</div><div class="v neg" id="deficit">-</div></div>
+  <div class="card"><div class="t">Balanco da rede</div><div class="v" id="net">-</div></div>
+  <div class="card"><div class="t">Eventos recebidos</div><div class="v" id="received">-</div></div>
+  <div class="card"><div class="t">Duplicados descartados</div><div class="v" id="dups">-</div></div>
+  <div class="card"><div class="t">Atrasados descartados</div><div class="v" id="stale">-</div></div>
+</div>
+
+<h2>Nos</h2>
+<table>
+  <thead><tr><th>No</th><th>Estado</th><th>Prioridade</th><th>Producao (kW)</th><th>Consumo (kW)</th>
+  <th>Balanco (kW)</th><th>Situacao</th><th>Bateria (kWh)</th><th>Ultimo sinal</th></tr></thead>
+  <tbody id="nodes"></tbody>
+</table>
+
+<h2>Ultimas operacoes</h2>
+<table>
+  <thead><tr><th>Hora</th><th>Tipo</th><th>No</th><th>Detalhes</th></tr></thead>
+  <tbody id="ops"></tbody>
+</table>
+
+<script>
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function fmt(n) { return (Math.round(n * 1000) / 1000).toString(); }
+
+async function load() {
+  try {
+    const [state, ops] = await Promise.all([
+      fetch('/api/state').then(function (r) { return r.json(); }),
+      fetch('/api/operations?limit=20').then(function (r) { return r.json(); })
+    ]);
+    document.getElementById('nodesCount').textContent = state.availableNodes;
+    document.getElementById('surplus').textContent = fmt(state.totalSurplusKw) + ' kW';
+    document.getElementById('deficit').textContent = fmt(state.totalDeficitKw) + ' kW';
+    const net = document.getElementById('net');
+    net.textContent = (state.networkNetKw > 0 ? '+' : '') + fmt(state.networkNetKw) + ' kW';
+    net.className = 'v ' + (state.networkNetKw > 0.001 ? 'pos' : (state.networkNetKw < -0.001 ? 'neg' : ''));
+    document.getElementById('received').textContent = state.metrics.received;
+    document.getElementById('dups').textContent = state.metrics.duplicatesDiscarded;
+    document.getElementById('stale').textContent = state.metrics.staleDiscarded;
+
+    document.getElementById('nodes').innerHTML = state.nodes.map(function (n) {
+      return '<tr><td>' + esc(n.nodeId) + '</td>' +
+        '<td><span class="badge ' + n.status + '">' + n.status + '</span></td>' +
+        '<td>' + n.nodePriority + '</td><td>' + fmt(n.productionKw) + '</td><td>' + fmt(n.consumptionKw) + '</td>' +
+        '<td>' + (n.netKw > 0 ? '+' : '') + fmt(n.netKw) + '</td>' +
+        '<td><span class="badge ' + n.classification + '">' + n.classification + '</span></td>' +
+        '<td>' + fmt(n.storedKwh) + ' / ' + fmt(n.capacityKwh) + '</td>' +
+        '<td>ha ' + Math.round(n.lastSeenMsAgo / 1000) + ' s</td></tr>';
+    }).join('') || '<tr><td colspan="9">Ainda nao ha nos registados.</td></tr>';
+
+    document.getElementById('ops').innerHTML = ops.map(function (o) {
+      return '<tr><td class="small">' + esc(o.createdAt) + '</td><td>' + esc(o.kind) + '</td><td>' +
+        esc(o.nodeId) + '</td><td>' + esc(o.details) + '</td></tr>';
+    }).join('') || '<tr><td colspan="4">Sem operacoes.</td></tr>';
+  } catch (e) { /* o proximo ciclo tenta outra vez */ }
+}
+
+load();
+setInterval(load, 2000);
+</script>
+</body>
+</html>

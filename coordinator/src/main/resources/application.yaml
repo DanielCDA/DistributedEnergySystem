@@ -1,11 +1,24 @@
 server:
   port: 8200
+  error:
+    include-message: always
 
 spring:
   application:
     name: coordinator
+  datasource:
+    url: jdbc:h2:file:./data/coordinator
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     consumer:
-      group-id: coordinator
       auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000

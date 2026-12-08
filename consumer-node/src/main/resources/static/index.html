@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumer Node</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 24px; background: #f4f6f9; color: #1b2430; }
+  h1 { color: #1f3a5f; margin: 0 0 4px 0; }
+  h2 { color: #1f3a5f; margin-top: 24px; }
+  .sub { color: #5f6b7a; margin-bottom: 16px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .card { background: #fff; border: 1px solid #c9d3e0; border-radius: 8px; padding: 10px 16px; min-width: 140px; }
+  .card .t { font-size: 12px; color: #5f6b7a; }
+  .card .v { font-size: 22px; font-weight: 600; }
+  .pos { color: #2e7d32; }
+  .neg { color: #b3261e; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { border: 1px solid #c9d3e0; padding: 6px 8px; text-align: left; font-size: 14px; }
+  th { background: #1f3a5f; color: #fff; }
+  button { cursor: pointer; padding: 4px 10px; margin-right: 4px; }
+  fieldset { background: #fff; border: 1px solid #c9d3e0; border-radius: 8px; margin-top: 12px; }
+  label { display: inline-block; margin: 4px 14px 4px 0; font-size: 14px; }
+  input, select { padding: 4px; }
+  input[type=number] { width: 90px; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+  .ACTIVE { background: #e6f4ea; color: #2e7d32; }
+  .INACTIVE { background: #eceff3; color: #5f6b7a; }
+  .UNAVAILABLE { background: #fde7e9; color: #b3261e; }
+  #msg { margin-top: 8px; min-height: 20px; color: #b3261e; }
+</style>
+</head>
+<body>
+
+<h1>Consumer Node <span id="nodeId"></span></h1>
+<div class="sub">Gestao dinamica de dispositivos. Cada alteracao actualiza o balanco e publica o estado no Kafka.</div>
+
+<div class="cards">
+  <div class="card"><div class="t">Producao</div><div class="v" id="prod">-</div></div>
+  <div class="card"><div class="t">Consumo</div><div class="v" id="cons">-</div></div>
+  <div class="card"><div class="t">Balanco</div><div class="v" id="net">-</div></div>
+  <div class="card"><div class="t">Bateria</div><div class="v" id="bat">-</div></div>
+  <div class="card"><div class="t">Hora simulada</div><div class="v" id="hour">-</div></div>
+</div>
+
+<div>
+  <label>Hora simulada (0 a 23; negativo = relogio em movimento):
+    <input type="number" id="hourInput" value="12" step="1">
+  </label>
+  <button onclick="setHour()">Definir</button>
+</div>
+
+<h2>Dispositivos</h2>
+<table>
+  <thead><tr><th>Id</th><th>Nome</th><th>Tipo</th><th>Estado</th><th>Configuracao</th><th>Efectivo (kW)</th><th>Accoes</th></tr></thead>
+  <tbody id="devices"></tbody>
+</table>
+
+<h2>Adicionar dispositivo</h2>
+<fieldset>
+  <label>Nome <input type="text" id="f_name"></label>
+  <label>Tipo
+    <select id="f_type" onchange="showFields()">
+      <option value="CONSUMPTION">Consumo</option>
+      <option value="PRODUCTION">Producao</option>
+      <option value="STORAGE">Armazenamento</option>
+    </select>
+  </label>
+
+  <div id="g_CONSUMPTION">
+    <label>Potencia (kW) <input type="number" step="0.01" id="f_powerKw" value="1"></label>
+    <label>Prioridade (1 a 5) <input type="number" id="f_priority" value="3"></label>
+    <label>Inicio (h) <input type="number" id="f_start" placeholder="vazio"></label>
+    <label>Fim (h) <input type="number" id="f_end" placeholder="vazio"></label>
+    <label>Ciclo (0 a 1) <input type="number" step="0.05" id="f_duty" value="1"></label>
+  </div>
+
+  <div id="g_PRODUCTION" style="display:none">
+    <label>Tipo de producao
+      <select id="f_prodType">
+        <option>SOLAR</option><option>WIND</option><option>GENERATOR</option>
+      </select>
+    </label>
+    <label>Capacidade (kW) <input type="number" step="0.1" id="f_capKw" value="2"></label>
+  </div>
+
+  <div id="g_STORAGE" style="display:none">
+    <label>Capacidade (kWh) <input type="number" step="0.1" id="f_capKwh" value="5"></label>
+    <label>Armazenada (kWh) <input type="number" step="0.1" id="f_stored" value="2.5"></label>
+    <label>Reserva minima (kWh) <input type="number" step="0.1" id="f_minRes" value="1"></label>
+    <label>Limite de carga (kW) <input type="number" step="0.1" id="f_chargeLim" value="2"></label>
+    <label>Limite de descarga (kW) <input type="number" step="0.1" id="f_dischargeLim" value="2"></label>
+  </div>
+
+  <button onclick="addDevice()">Adicionar</button>
+  <div id="msg"></div>
+</fieldset>
+
+<script>
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) {
+    let msg = 'Erro ' + res.status;
+    try {
+      const body = await res.json();
+      msg = body.message || body.detail || JSON.stringify(body);
+    } catch (e) { /* sem corpo */ }
+    throw new Error(msg);
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+function describe(d) {
+  if (d.type === 'CONSUMPTION') {
+    const win = d.usageStartHour == null ? '24h' : d.usageStartHour + 'h a ' + d.usageEndHour + 'h';
+    return d.powerKw + ' kW, prioridade ' + d.priority + ', janela ' + win + ', ciclo ' + d.dutyCycle;
+  }
+  if (d.type === 'PRODUCTION') {
+    return d.productionType + ', capacidade ' + d.capacityKw + ' kW';
+  }
+  return d.storedKwh + ' de ' + d.capacityKwh + ' kWh, reserva ' + d.minReserveKwh +
+         ' kWh, carga ' + d.chargeLimitKw + ' kW, descarga ' + d.dischargeLimitKw + ' kW';
+}
+
+function fmt(n) { return (Math.round(n * 1000) / 1000).toString(); }
+
+async function load() {
+  try {
+    const [devices, balance] = await Promise.all([api('/api/devices'), api('/api/balance')]);
+    document.getElementById('nodeId').textContent = balance.nodeId;
+    document.getElementById('prod').textContent = fmt(balance.productionKw) + ' kW';
+    document.getElementById('cons').textContent = fmt(balance.consumptionKw) + ' kW';
+    const net = document.getElementById('net');
+    net.textContent = (balance.netKw > 0 ? '+' : '') + fmt(balance.netKw) + ' kW';
+    net.className = 'v ' + (balance.netKw > 0.001 ? 'pos' : (balance.netKw < -0.001 ? 'neg' : ''));
+    document.getElementById('bat').textContent = fmt(balance.storage.storedKwh) + ' / ' + fmt(balance.storage.capacityKwh) + ' kWh';
+    document.getElementById('hour').textContent = fmt(balance.simHour) + ' h';
+
+    const effective = {};
+    balance.devices.forEach(function (i) { effective[i.id] = i.effectiveKw; });
+
+    const rows = devices.map(function (d) {
+      const toggle = d.state === 'ACTIVE'
+        ? '<button onclick="act(' + d.id + ', \'deactivate\')">Desactivar</button>'
+        : '<button onclick="act(' + d.id + ', \'activate\')">Activar</button>';
+      return '<tr><td>' + d.id + '</td><td>' + esc(d.name) + '</td><td>' + d.type + '</td>' +
+        '<td><span class="badge ' + d.state + '">' + d.state + '</span></td>' +
+        '<td>' + describe(d) + '</td><td>' + fmt(effective[d.id] || 0) + '</td>' +
+        '<td>' + toggle + '<button onclick="removeDevice(' + d.id + ')">Remover</button></td></tr>';
+    });
+    document.getElementById('devices').innerHTML = rows.join('') || '<tr><td colspan="7">Sem dispositivos.</td></tr>';
+  } catch (e) {
+    document.getElementById('msg').textContent = e.message;
+  }
+}
+
+async function act(id, action) {
+  try { await api('/api/devices/' + id + '/' + action, { method: 'POST' }); load(); }
+  catch (e) { document.getElementById('msg').textContent = e.message; }
+}
+
+async function removeDevice(id) {
+  try { await api('/api/devices/' + id, { method: 'DELETE' }); load(); }
+  catch (e) { document.getElementById('msg').textContent = e.message; }
+}
+
+function num(id) { return parseFloat(document.getElementById(id).value) || 0; }
+function intOrNull(id) {
+  const v = document.getElementById(id).value;
+  return v === '' ? null : parseInt(v, 10);
+}
+
+function showFields() {
+  const type = document.getElementById('f_type').value;
+  ['CONSUMPTION', 'PRODUCTION', 'STORAGE'].forEach(function (t) {
+    document.getElementById('g_' + t).style.display = (t === type) ? 'block' : 'none';
+  });
+}
+
+async function addDevice() {
+  const type = document.getElementById('f_type').value;
+  const body = { name: document.getElementById('f_name').value, type: type, state: 'ACTIVE' };
+  if (type === 'CONSUMPTION') {
+    body.powerKw = num('f_powerKw');
+    body.priority = parseInt(document.getElementById('f_priority').value, 10) || 3;
+    body.usageStartHour = intOrNull('f_start');
+    body.usageEndHour = intOrNull('f_end');
+    body.dutyCycle = num('f_duty') || 1;
+  } else if (type === 'PRODUCTION') {
+    body.productionType = document.getElementById('f_prodType').value;
+    body.capacityKw = num('f_capKw');
+  } else {
+    body.capacityKwh = num('f_capKwh');
+    body.storedKwh = num('f_stored');
+    body.minReserveKwh = num('f_minRes');
+    body.chargeLimitKw = num('f_chargeLim');
+    body.dischargeLimitKw = num('f_dischargeLim');
+  }
+  try {
+    await api('/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    document.getElementById('msg').textContent = '';
+    document.getElementById('f_name').value = '';
+    load();
+  } catch (e) { document.getElementById('msg').textContent = e.message; }
+}
+
+async function setHour() {
+  try {
+    await api('/api/sim/hour?value=' + encodeURIComponent(document.getElementById('hourInput').value), { method: 'POST' });
+    load();
+  } catch (e) { document.getElementById('msg').textContent = e.message; }
+}
+
+showFields();
+load();
+setInterval(load, 2000);
+</script>
+</body>
+</html>

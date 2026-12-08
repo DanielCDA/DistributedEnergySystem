@@ -1,25 +1,24 @@
 package com.energia.coordinator;
 
-import com.energia.common.EventEnvelope;
-import com.energia.common.Json;
 import com.energia.common.Topics;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-/** Dia 1: apenas le e regista os eventos de telemetria. */
+/**
+ * Le a telemetria dos nos. concurrency = 3: um consumidor por particao, a processar em paralelo.
+ * Como a chave e o nodeId, os eventos de cada no chegam sempre pela mesma ordem ao mesmo consumidor.
+ */
 @Component
 public class TelemetryListener {
 
-    private static final Logger log = LoggerFactory.getLogger(TelemetryListener.class);
+    private final TelemetryProcessor processor;
 
-    @KafkaListener(topics = Topics.TELEMETRY, groupId = "coordinator")
-    public void onTelemetry(ConsumerRecord<String, String> record) {
-        EventEnvelope event = Json.fromJson(record.value(), EventEnvelope.class);
-        log.info("RECEBI {} de {} (sequence {}) | particao {}, offset {} | {}",
-                event.eventType(), event.nodeId(), event.sequence(),
-                record.partition(), record.offset(), event.payload());
+    public TelemetryListener(TelemetryProcessor processor) {
+        this.processor = processor;
+    }
+
+    @KafkaListener(topics = Topics.TELEMETRY, groupId = "coordinator", concurrency = "3")
+    public void onTelemetry(String json) {
+        processor.process(json);
     }
 }
