@@ -86,7 +86,8 @@ public class BalanceService {
                 Sim.round3(maxChargeKw), Sim.round3(maxDischargeKw));
 
         return new NodeSnapshot(nodeId, nodePriority, Sim.round3(hour),
-                Sim.round3(productionKw), Sim.round3(consumptionKw), Sim.round3(productionKw - consumptionKw),
+                Sim.round3(productionKw), Sim.round3(consumptionKw), 0.0,
+                Sim.round3(productionKw - consumptionKw),
                 storage, infos);
     }
 }
