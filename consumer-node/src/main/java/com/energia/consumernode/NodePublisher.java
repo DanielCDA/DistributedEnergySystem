@@ -4,6 +4,7 @@ import com.energia.common.EventEnvelope;
 import com.energia.common.EventTypes;
 import com.energia.common.Json;
 import com.energia.common.NodeSnapshot;
+import com.energia.common.PlanConfirmation;
 import com.energia.common.Topics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Publica o estado do no (telemetria) e o heartbeat.
+ * Publica o estado do no (telemetria), o heartbeat e as confirmacoes de planos.
  *
  * A sequence e baseada no relogio (milissegundos) e so sobe: depois de um reinicio do no
  * continua a crescer, por isso o Coordinator nunca confunde um evento novo com um atrasado.
@@ -57,6 +58,13 @@ public class NodePublisher {
         EventEnvelope event = EventEnvelope.of(EventTypes.NODE_HEARTBEAT, nodeId, nextSequence(),
                 Map.of("status", "UP"));
         publisher.publish(Topics.HEALTH, nodeId, event);
+    }
+
+    /** Responde a uma proposta do Coordinator (aceite ou recusada). */
+    public synchronized void publishConfirmation(PlanConfirmation confirmation) {
+        EventEnvelope event = EventEnvelope.of(EventTypes.ALLOCATION_CONFIRMED, nodeId, nextSequence(),
+                Json.toMap(confirmation)).withCorrelationId(String.valueOf(confirmation.planVersion()));
+        publisher.publish(Topics.ALLOCATION, nodeId, event);
     }
 
     @Scheduled(fixedRate = 5000)

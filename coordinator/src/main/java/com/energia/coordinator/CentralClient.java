@@ -20,12 +20,18 @@ public class CentralClient {
         this.operations = operations;
     }
 
+    /** Pedido com identificador novo (usado nos testes manuais). */
     public String request(String nodeId, double requestedKwh) {
         String requestId = UUID.randomUUID().toString();
+        request(nodeId, requestedKwh, requestId);
+        return requestId;
+    }
+
+    /** Pedido com identificador escolhido por quem chama: o mesmo identificador da sempre a mesma resposta. */
+    public void request(String nodeId, double requestedKwh, String requestId) {
         CentralRequest request = new CentralRequest(requestId, nodeId, requestedKwh);
         publisher.publish(Topics.CENTRAL, requestId, EventTypes.CENTRAL_REQUEST, Json.toMap(request), requestId);
         operations.log("CENTRAL_REQUEST", nodeId,
                 "pedido " + requestId + " de " + Sim.round3(requestedKwh) + " kWh a central");
-        return requestId;
     }
 }

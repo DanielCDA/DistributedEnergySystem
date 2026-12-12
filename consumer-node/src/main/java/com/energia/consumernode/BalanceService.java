@@ -14,6 +14,9 @@ import java.util.List;
  * Calcula o balanco local do no.
  * Potencia (kW) e o que se consome ou produz num instante.
  * Energia (kWh) = potencia x tempo; aqui, o tempo e 1 tick = 1 hora simulada.
+ *
+ * O consumo DESEJADO inclui os dispositivos cortados por prioridade (estado SHED).
+ * Assim o balanco nao muda quando o Coordinator manda cortar, e o plano nao oscila.
  */
 @Service
 public class BalanceService {
@@ -36,6 +39,7 @@ public class BalanceService {
         double hour = clock.hourOfDay();
 
         double consumptionKw = 0;
+        double shedKw = 0;
         double productionKw = 0;
         double stored = 0;
         double capacity = 0;
@@ -46,14 +50,19 @@ public class BalanceService {
 
         for (Device d : repository.findAll()) {
             boolean active = d.getState() == DeviceState.ACTIVE;
+            boolean shed = d.getState() == DeviceState.SHED;
             double effective = 0;
 
             switch (d.getType()) {
                 case CONSUMPTION -> {
-                    if (active && ProfileRules.inWindow(d, hour)) {
-                        effective = d.getPowerKw() * d.getDutyCycle();
+                    boolean wanted = (active || shed) && ProfileRules.inWindow(d, hour);
+                    double demand = wanted ? d.getPowerKw() * d.getDutyCycle() : 0;
+                    consumptionKw += demand;
+                    if (shed) {
+                        shedKw += demand;
+                    } else {
+                        effective = demand;
                     }
-                    consumptionKw += effective;
                 }
                 case PRODUCTION -> {
                     if (active) {
@@ -86,7 +95,7 @@ public class BalanceService {
                 Sim.round3(maxChargeKw), Sim.round3(maxDischargeKw));
 
         return new NodeSnapshot(nodeId, nodePriority, Sim.round3(hour),
-                Sim.round3(productionKw), Sim.round3(consumptionKw), 0.0,
+                Sim.round3(productionKw), Sim.round3(consumptionKw), Sim.round3(shedKw),
                 Sim.round3(productionKw - consumptionKw),
                 storage, infos);
     }

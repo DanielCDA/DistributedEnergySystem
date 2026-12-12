@@ -22,3 +22,7 @@ spring:
       properties:
         enable.idempotence: true
         max.block.ms: 3000
+
+energia:
+  sim:
+    seconds-per-hour: ${SIM_SECONDS_PER_HOUR:10}
