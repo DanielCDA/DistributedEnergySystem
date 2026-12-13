@@ -15,7 +15,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *  1. descarta duplicados (mesmo eventId);
  *  2. descarta atrasados e fora de ordem (sequence menor ou igual a ultima desse no);
  *  3. actualiza o estado global;
- *  4. detecta excedentes e deficits e publica os eventos correspondentes.
+ *  4. detecta excedentes e deficits e publica os eventos correspondentes
+ *     (SURPLUS_DETECTED + OFFER_CREATED, DEFICIT_DETECTED + REQUEST_CREATED).
+ *
+ * O eventId so e marcado como processado no fim (at-least-once: confirma-se depois de processar).
  */
 @Service
 public class TelemetryProcessor {
@@ -44,7 +47,7 @@ public class TelemetryProcessor {
         EventEnvelope event = Json.fromJson(json, EventEnvelope.class);
         received.incrementAndGet();
 
-        if (!deduplication.markProcessed(event.eventId())) {
+        if (deduplication.isProcessed(event.eventId())) {
             duplicates.incrementAndGet();
             operations.log("DUPLICATE_DISCARDED", event.nodeId(),
                     "eventId " + event.eventId() + " (" + event.eventType() + ") ja tinha sido processado");
@@ -58,6 +61,7 @@ public class TelemetryProcessor {
             stale.incrementAndGet();
             operations.log("STALE_DISCARDED", event.nodeId(),
                     event.eventType() + " com sequence " + event.sequence() + " mais antiga que a ja recebida");
+            deduplication.markProcessed(event.eventId());
             return;
         }
 
@@ -66,6 +70,7 @@ public class TelemetryProcessor {
             operations.log("NODE_REGISTERED", event.nodeId(), "no registado na rede");
         }
         detect(state.get(event.nodeId()), snapshot);
+        deduplication.markProcessed(event.eventId());
     }
 
     /** Classifica o no (excedente, deficit ou equilibrado) e anuncia quando muda. */
@@ -89,16 +94,23 @@ public class TelemetryProcessor {
         }
 
         String nodeId = view.getNodeId();
+        double kw = Sim.round3(amount);
+        double kwh = Sim.round3(amount * Sim.TICK_HOURS);
+
         if ("SURPLUS".equals(classification)) {
             publisher.publish(Topics.MARKET, nodeId, EventTypes.SURPLUS_DETECTED,
-                    Map.of("nodeId", nodeId, "surplusKw", Sim.round3(amount),
-                            "surplusKwh", Sim.round3(amount * Sim.TICK_HOURS)), null);
-            operations.log("SURPLUS_DETECTED", nodeId, "excedente de " + Sim.round3(amount) + " kW");
+                    Map.of("nodeId", nodeId, "surplusKw", kw, "surplusKwh", kwh), null);
+            // O excedente passa a ser uma oferta no mercado de energia
+            publisher.publish(Topics.MARKET, nodeId, EventTypes.OFFER_CREATED,
+                    Map.of("nodeId", nodeId, "offerKw", kw, "offerKwh", kwh), null);
+            operations.log("SURPLUS_DETECTED", nodeId, "excedente de " + kw + " kW (oferta criada)");
         } else if ("DEFICIT".equals(classification)) {
             publisher.publish(Topics.MARKET, nodeId, EventTypes.DEFICIT_DETECTED,
-                    Map.of("nodeId", nodeId, "deficitKw", Sim.round3(amount),
-                            "deficitKwh", Sim.round3(amount * Sim.TICK_HOURS)), null);
-            operations.log("DEFICIT_DETECTED", nodeId, "defice de " + Sim.round3(amount) + " kW");
+                    Map.of("nodeId", nodeId, "deficitKw", kw, "deficitKwh", kwh), null);
+            // O defice passa a ser um pedido no mercado de energia
+            publisher.publish(Topics.MARKET, nodeId, EventTypes.REQUEST_CREATED,
+                    Map.of("nodeId", nodeId, "requestKw", kw, "requestKwh", kwh), null);
+            operations.log("DEFICIT_DETECTED", nodeId, "defice de " + kw + " kW (pedido criado)");
         } else {
             operations.log("BALANCED", nodeId, "no equilibrado");
         }

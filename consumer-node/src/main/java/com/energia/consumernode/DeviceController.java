@@ -56,8 +56,15 @@ public class DeviceController {
 
     @PutMapping("/devices/{id}")
     public Device update(@PathVariable Long id, @RequestBody Device body) {
-        find(id);
+        Device existing = find(id);
         body.setId(id);
+        // O estado muda pelos endpoints activate/deactivate (ou pelo corte do Coordinator), nao por aqui:
+        // sem isto, um PUT sem "state" voltava a ligar um dispositivo desligado ou cortado.
+        body.setState(existing.getState());
+        // A energia guardada e gerida pelo BatteryController; um PUT nao deve sobrepor-se a ele.
+        if (existing.getType() == DeviceType.STORAGE && body.getType() == DeviceType.STORAGE) {
+            body.setStoredKwh(existing.getStoredKwh());
+        }
         validate(body);
         Device saved = repository.save(body);
         publisher.publishState(eventTypeFor(saved.getType()));

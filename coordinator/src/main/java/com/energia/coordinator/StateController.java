@@ -23,13 +23,18 @@ public class StateController {
     private final TelemetryProcessor processor;
     private final OperationLogRepository operationRepository;
     private final CentralClient centralClient;
+    private final AllocationService allocationService;
+    private final AllocationRepository allocationRepository;
 
     public StateController(GlobalState state, TelemetryProcessor processor,
-                           OperationLogRepository operationRepository, CentralClient centralClient) {
+                           OperationLogRepository operationRepository, CentralClient centralClient,
+                           AllocationService allocationService, AllocationRepository allocationRepository) {
         this.state = state;
         this.processor = processor;
         this.operationRepository = operationRepository;
         this.centralClient = centralClient;
+        this.allocationService = allocationService;
+        this.allocationRepository = allocationRepository;
     }
 
     @GetMapping("/state")
@@ -71,6 +76,20 @@ public class StateController {
     public List<OperationLog> operations(@RequestParam(defaultValue = "30") int limit) {
         int size = Math.min(Math.max(limit, 1), 200);
         return operationRepository.findAll(PageRequest.of(0, size, Sort.by(Sort.Direction.DESC, "id"))).getContent();
+    }
+
+    /** O plano de alocacao em vigor: estado, confirmacoes, alocacoes e energia nao satisfeita. */
+    @GetMapping("/plan")
+    public PlanView plan() {
+        return allocationService.view();
+    }
+
+    /** Historico das alocacoes guardadas (PROPOSED, CONFIRMED, CANCELLED, SUPERSEDED...). */
+    @GetMapping("/allocations")
+    public List<Allocation> allocations(@RequestParam(defaultValue = "30") int limit) {
+        int size = Math.min(Math.max(limit, 1), 200);
+        return allocationRepository.findAll(PageRequest.of(0, size, Sort.by(Sort.Direction.DESC, "createdAt")))
+                .getContent();
     }
 
     /** Apoio aos testes: pede energia a central como se fosse o Coordinator a faze-lo. */

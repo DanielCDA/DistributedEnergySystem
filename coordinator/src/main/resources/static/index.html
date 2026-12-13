@@ -25,6 +25,11 @@
   .AVAILABLE { background: #e6f4ea; color: #2e7d32; }
   .UNAVAILABLE { background: #fde7e9; color: #b3261e; }
   td.small { font-size: 12px; color: #5f6b7a; }
+  .PROPOSED { background: #fff4d6; color: #8a6100; }
+  .CONFIRMED { background: #e6f4ea; color: #2e7d32; }
+  .CANCELLED, .REJECTED, .TIMEOUT { background: #fde7e9; color: #b3261e; }
+  .SUPERSEDED, .NONE { background: #eceff3; color: #5f6b7a; }
+  .planbox { background: #fff; border: 1px solid #c9d3e0; border-radius: 8px; padding: 10px 16px; margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -49,6 +54,19 @@
   <tbody id="nodes"></tbody>
 </table>
 
+<h2>Plano de alocacao</h2>
+<div class="planbox" id="planInfo">-</div>
+<table>
+  <thead><tr><th>Tipo</th><th>Origem</th><th>Destino</th><th>Potencia (kW)</th></tr></thead>
+  <tbody id="planAllocs"></tbody>
+</table>
+
+<h2>Historico de alocacoes</h2>
+<table>
+  <thead><tr><th>Id</th><th>Plano</th><th>Tipo</th><th>Origem</th><th>Destino</th><th>kW</th><th>Estado</th></tr></thead>
+  <tbody id="allocHistory"></tbody>
+</table>
+
 <h2>Ultimas operacoes</h2>
 <table>
   <thead><tr><th>Hora</th><th>Tipo</th><th>No</th><th>Detalhes</th></tr></thead>
@@ -65,9 +83,11 @@ function fmt(n) { return (Math.round(n * 1000) / 1000).toString(); }
 
 async function load() {
   try {
-    const [state, ops] = await Promise.all([
+    const [state, ops, plan, history] = await Promise.all([
       fetch('/api/state').then(function (r) { return r.json(); }),
-      fetch('/api/operations?limit=20').then(function (r) { return r.json(); })
+      fetch('/api/operations?limit=20').then(function (r) { return r.json(); }),
+      fetch('/api/plan').then(function (r) { return r.json(); }),
+      fetch('/api/allocations?limit=15').then(function (r) { return r.json(); })
     ]);
     document.getElementById('nodesCount').textContent = state.availableNodes;
     document.getElementById('surplus').textContent = fmt(state.totalSurplusKw) + ' kW';
@@ -88,6 +108,25 @@ async function load() {
         '<td>' + fmt(n.storedKwh) + ' / ' + fmt(n.capacityKwh) + '</td>' +
         '<td>ha ' + Math.round(n.lastSeenMsAgo / 1000) + ' s</td></tr>';
     }).join('') || '<tr><td colspan="9">Ainda nao ha nos registados.</td></tr>';
+
+    const unmet = Object.keys(plan.unmetKw || {}).map(function (k) { return esc(k) + ': ' + fmt(plan.unmetKw[k]) + ' kW'; });
+    const residual = Object.keys(plan.residualKw || {}).map(function (k) { return esc(k) + ': ' + fmt(plan.residualKw[k]) + ' kW'; });
+    document.getElementById('planInfo').innerHTML =
+      '<b>Plano v' + esc(plan.planVersion) + '</b> <span class="badge ' + esc(plan.status) + '">' + esc(plan.status) + '</span>' +
+      ' &nbsp; confirmado por: ' + (plan.confirmedBy.map(esc).join(', ') || '-') +
+      ' de ' + (plan.participants.map(esc).join(', ') || '-') +
+      '<br>Falta antes da central: ' + (residual.join('; ') || 'nada') +
+      '<br><b>Energia nao satisfeita:</b> ' + (unmet.join('; ') || 'nenhuma');
+    document.getElementById('planAllocs').innerHTML = plan.allocations.map(function (a) {
+      return '<tr><td>' + esc(a.type) + '</td><td>' + esc(a.fromNodeId) + '</td><td>' + esc(a.toNodeId) +
+        '</td><td>' + fmt(a.powerKw) + '</td></tr>';
+    }).join('') || '<tr><td colspan="4">Sem alocacoes (rede equilibrada ou ainda sem plano).</td></tr>';
+
+    document.getElementById('allocHistory').innerHTML = history.map(function (a) {
+      return '<tr><td class="small">' + esc(a.allocationId) + '</td><td>' + esc(a.planVersion) + '</td><td>' + esc(a.type) +
+        '</td><td>' + esc(a.fromNodeId) + '</td><td>' + esc(a.toNodeId) + '</td><td>' + fmt(a.powerKw) +
+        '</td><td><span class="badge ' + esc(a.status) + '">' + esc(a.status) + '</span></td></tr>';
+    }).join('') || '<tr><td colspan="7">Sem historico.</td></tr>';
 
     document.getElementById('ops').innerHTML = ops.map(function (o) {
       return '<tr><td class="small">' + esc(o.createdAt) + '</td><td>' + esc(o.kind) + '</td><td>' +
