@@ -1,0 +1,121 @@
+<h1>Rede de energia</h1>
+
+@if (network()?.error; as error) {
+  <p class="alert err">Coordinator indisponível: {{ error }}</p>
+}
+
+@if (network()?.data; as net) {
+  <section class="cards">
+    <div class="card"><span>Excedente total</span><strong class="pos">{{ net.totalSurplusKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Défice total</span><strong class="neg">{{ net.totalDeficitKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card">
+      <span>Balanço da rede</span>
+      <strong [class.pos]="net.networkNetKw >= 0" [class.neg]="net.networkNetKw < 0">{{ net.networkNetKw | number: '1.0-2' }} kW</strong>
+    </div>
+    <div class="card"><span>Nós disponíveis</span><strong>{{ net.availableNodes }} / {{ net.nodes.length }}</strong></div>
+  </section>
+
+  <h2>Nós</h2>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Nó</th><th>Estado</th><th>Prioridade</th><th>Produção (kW)</th><th>Consumo (kW)</th>
+          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (n of net.nodes; track n.nodeId) {
+          <tr [class.muted]="n.status !== 'AVAILABLE'">
+            <td><a [routerLink]="['/nos', n.nodeId]">{{ n.nodeId }}</a></td>
+            <td><span class="badge" [class]="'badge b-' + n.status.toLowerCase()">{{ n.status }}</span></td>
+            <td>{{ n.nodePriority }}</td>
+            <td>{{ n.productionKw | number: '1.0-2' }}</td>
+            <td>{{ n.consumptionKw | number: '1.0-2' }}</td>
+            <td [class.pos]="n.netKw > 0" [class.neg]="n.netKw < 0">{{ n.netKw > 0 ? '+' : '' }}{{ n.netKw | number: '1.0-2' }}</td>
+            <td>{{ n.classification === 'SURPLUS' ? 'Excedente' : n.classification === 'DEFICIT' ? 'Défice' : 'Equilibrado' }}</td>
+            <td>{{ n.storedKwh | number: '1.0-2' }} / {{ n.capacityKwh | number: '1.0-2' }}</td>
+            <td>{{ n.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="9">Ainda não há nós registados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<h2>Plano de alocação</h2>
+@if (plan()?.data; as p) {
+  <div class="panel">
+    <p>
+      <strong>Plano v{{ p.planVersion }}</strong>
+      <span class="badge" [class]="'badge b-' + p.status.toLowerCase()">{{ p.status }}</span>
+      &nbsp; confirmado por {{ p.confirmedBy.length }} de {{ p.participants.length }}
+      @if (p.participants.length) { <span class="muted">({{ p.confirmedBy.join(', ') || 'ninguém ainda' }})</span> }
+    </p>
+    <p>
+      <strong>Falta antes da central:</strong>
+      @for (e of entries(p.residualKw); track e.node) { <span class="tag">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { nada }
+    </p>
+    <p>
+      <strong>Energia não satisfeita:</strong>
+      @for (e of entries(p.unmetKw); track e.node) { <span class="tag warn">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { nenhuma }
+    </p>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Tipo</th><th>Origem</th><th>Destino</th><th>Potência (kW)</th></tr></thead>
+      <tbody>
+        @for (a of p.allocations; track $index) {
+          <tr><td>{{ a.type }}</td><td>{{ a.fromNodeId }}</td><td>{{ a.toNodeId }}</td><td>{{ a.powerKw | number: '1.0-2' }}</td></tr>
+        } @empty {
+          <tr><td colspan="4">Sem alocações (rede equilibrada ou ainda sem plano).</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+} @else if (plan()?.error; as error) {
+  <p class="alert err">{{ error }}</p>
+}
+
+<h2>Histórico de alocações</h2>
+<div class="scroll">
+  <table>
+    <thead><tr><th>Id</th><th>Plano</th><th>Tipo</th><th>Origem</th><th>Destino</th><th>kW</th><th>Estado</th></tr></thead>
+    <tbody>
+      @for (a of history()?.data; track a.allocationId) {
+        <tr>
+          <td class="small">{{ a.allocationId }}</td><td>{{ a.planVersion }}</td><td>{{ a.type }}</td>
+          <td>{{ a.fromNodeId }}</td><td>{{ a.toNodeId }}</td><td>{{ a.powerKw | number: '1.0-2' }}</td>
+          <td><span class="badge" [class]="'badge b-' + a.status.toLowerCase()">{{ a.status }}</span></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="7">Sem histórico.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+<h2>Eventos processados</h2>
+<section class="cards">
+  @for (m of metrics(); track m.label) {
+    <div class="card"><span>{{ m.label }}</span><strong>{{ m.value }}</strong></div>
+  }
+</section>
+
+<h2>Últimas operações</h2>
+<div class="scroll">
+  <table>
+    <thead><tr><th>Hora</th><th>Operação</th><th>Nó</th><th>Detalhe</th></tr></thead>
+    <tbody>
+      @for (o of operations()?.data; track o.id) {
+        <tr>
+          <td class="small">{{ o.createdAt | date: 'HH:mm:ss' }}</td><td>{{ o.kind }}</td><td>{{ o.nodeId }}</td><td>{{ o.details }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="4">Sem operações.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

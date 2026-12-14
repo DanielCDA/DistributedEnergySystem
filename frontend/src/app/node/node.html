@@ -1,0 +1,126 @@
+<h1>Nó {{ nodeId() }}</h1>
+
+@if (node()?.error; as error) {
+  <p class="alert err">{{ error }}</p>
+}
+
+@if (message(); as m) {
+  <p class="alert" [class.err]="m.kind === 'err'" [class.ok]="m.kind === 'ok'">{{ m.text }}</p>
+}
+
+@if (node()?.data; as n) {
+  <section class="cards">
+    <div class="card"><span>Produção</span><strong>{{ n.balance.productionKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Consumo desejado</span><strong>{{ n.balance.consumptionKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card">
+      <span>Balanço</span>
+      <strong [class.pos]="n.balance.netKw > 0" [class.neg]="n.balance.netKw < 0">{{ n.balance.netKw > 0 ? '+' : '' }}{{ n.balance.netKw | number: '1.0-2' }} kW</strong>
+    </div>
+    <div class="card"><span>Consumo cortado</span><strong>{{ n.balance.shedKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Bateria</span><strong>{{ n.balance.storage.storedKwh | number: '1.0-2' }} / {{ n.balance.storage.capacityKwh | number: '1.0-2' }} kWh</strong></div>
+    <div class="card"><span>Carga / descarga máx.</span><strong>{{ n.balance.storage.maxChargeKw | number: '1.0-2' }} / {{ n.balance.storage.maxDischargeKw | number: '1.0-2' }} kW</strong></div>
+  </section>
+
+  <h2>Hora simulada</h2>
+  <div class="panel row">
+    <span>Agora: <strong>{{ n.balance.simHour | number: '1.0-1' }} h</strong> (1 hora simulada = 10 s)</span>
+    <label>Fixar em (0 a 23) <input type="number" min="0" max="23" step="1" [(ngModel)]="hour" name="hour" /></label>
+    <button type="button" (click)="setHour(hour)">Fixar</button>
+    <button type="button" class="secondary" (click)="setHour(-1)">Relógio em movimento</button>
+  </div>
+
+  <h2>Plano do Coordinator em vigor</h2>
+  <div class="panel">
+    @if (n.plan.planVersion === 0) {
+      <p class="muted">Ainda não recebeu nenhum plano.</p>
+    } @else {
+      <p>
+        <strong>Plano v{{ n.plan.planVersion }}</strong> ·
+        bateria: {{ n.plan.batterySetpointKw > 0 ? 'a carregar ' + (n.plan.batterySetpointKw | number: '1.0-2') + ' kW' : n.plan.batterySetpointKw < 0 ? 'a descarregar ' + (-n.plan.batterySetpointKw | number: '1.0-2') + ' kW' : 'parada' }} ·
+        corte: {{ n.plan.shedKw | number: '1.0-2' }} kW
+      </p>
+      @for (i of n.plan.items; track i.allocationId) {
+        <span class="tag">{{ i.type }} {{ i.fromNodeId }} → {{ i.toNodeId }} · {{ i.powerKw | number: '1.0-2' }} kW</span>
+      } @empty {
+        <p class="muted">Sem alocações para este nó.</p>
+      }
+    }
+  </div>
+
+  <h2>Dispositivos</h2>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr><th>Id</th><th>Nome</th><th>Tipo</th><th>Estado</th><th>Configuração</th><th>Efectivo (kW)</th><th>Acções</th></tr>
+      </thead>
+      <tbody>
+        @for (d of n.devices; track d.id) {
+          <tr [class.muted]="d.state === 'INACTIVE'">
+            <td>{{ d.id }}</td>
+            <td>{{ d.name }}</td>
+            <td>{{ typeLabel(d.type) }}</td>
+            <td><span class="badge" [class]="'badge b-' + d.state.toLowerCase()">{{ d.state }}</span></td>
+            <td class="small">{{ describe(d) }}</td>
+            <td>{{ effectiveKw(d.id) | number: '1.0-2' }}</td>
+            <td class="actions">
+              <button type="button" class="secondary" (click)="toggle(d)">{{ d.state === 'INACTIVE' ? 'Activar' : 'Desactivar' }}</button>
+              <button type="button" class="secondary" (click)="edit(d)">Editar</button>
+              <button type="button" class="danger" (click)="remove(d)">Remover</button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7">Este nó ainda não tem dispositivos.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<h2>{{ editingId === null ? 'Adicionar dispositivo' : 'Editar dispositivo ' + editingId }}</h2>
+<div class="panel">
+  <div class="form">
+    <label>Nome <input type="text" [(ngModel)]="form.name" name="name" /></label>
+    <label>
+      Tipo
+      <select [(ngModel)]="form.type" name="type" [disabled]="editingId !== null">
+        <option value="CONSUMPTION">Consumo</option>
+        <option value="PRODUCTION">Produção</option>
+        <option value="STORAGE">Armazenamento</option>
+      </select>
+    </label>
+
+    @switch (form.type) {
+      @case ('CONSUMPTION') {
+        <label>Potência (kW) <input type="number" step="0.01" [(ngModel)]="form.powerKw" name="powerKw" /></label>
+        <label>Prioridade (1 a 5) <input type="number" min="1" max="5" [(ngModel)]="form.priority" name="priority" /></label>
+        <label>Início da janela (h) <input type="number" min="0" max="24" placeholder="vazio = sempre" [(ngModel)]="form.usageStartHour" name="start" /></label>
+        <label>Fim da janela (h) <input type="number" min="0" max="24" placeholder="vazio = sempre" [(ngModel)]="form.usageEndHour" name="end" /></label>
+        <label>Ciclo de utilização (0 a 1) <input type="number" step="0.05" min="0" max="1" [(ngModel)]="form.dutyCycle" name="duty" /></label>
+      }
+      @case ('PRODUCTION') {
+        <label>
+          Tipo de produção
+          <select [(ngModel)]="form.productionType" name="productionType">
+            <option value="SOLAR">Solar</option>
+            <option value="WIND">Eólica</option>
+            <option value="GENERATOR">Gerador</option>
+          </select>
+        </label>
+        <label>Capacidade (kW) <input type="number" step="0.1" [(ngModel)]="form.capacityKw" name="capacityKw" /></label>
+      }
+      @case ('STORAGE') {
+        <label>Capacidade (kWh) <input type="number" step="0.1" [(ngModel)]="form.capacityKwh" name="capacityKwh" /></label>
+        <label>Armazenada (kWh) <input type="number" step="0.1" [(ngModel)]="form.storedKwh" name="storedKwh" /></label>
+        <label>Reserva mínima (kWh) <input type="number" step="0.1" [(ngModel)]="form.minReserveKwh" name="minReserveKwh" /></label>
+        <label>Limite de carga (kW) <input type="number" step="0.1" [(ngModel)]="form.chargeLimitKw" name="chargeLimitKw" /></label>
+        <label>Limite de descarga (kW) <input type="number" step="0.1" [(ngModel)]="form.dischargeLimitKw" name="dischargeLimitKw" /></label>
+      }
+    }
+  </div>
+  <p>
+    <button type="button" (click)="submit()">{{ editingId === null ? 'Adicionar' : 'Guardar alterações' }}</button>
+    @if (editingId !== null) {
+      <button type="button" class="secondary" (click)="resetForm()">Cancelar</button>
+    }
+  </p>
+</div>

@@ -100,7 +100,8 @@ services:
       - "8300:8300"
     restart: unless-stopped
 
-  # O mesmo codigo, tres instancias: so mudam as variaveis de ambiente (NODE_ID e PORT).
+  # O mesmo codigo, tres instancias: so muda NODE_ID. Dentro da rede Docker todos os nos escutam na 8080
+  # (o nginx chega a cada um por <NODE_ID>:8080); no computador ficam em 8101, 8102, 8103.
   # Para um no novo sem editar este ficheiro: scripts/novo-no.ps1 (ou novo-no.sh).
   node-a:
     build: *consumer-node-build
@@ -112,10 +113,10 @@ services:
     environment:
       KAFKA_BOOTSTRAP: kafka:19092
       NODE_ID: node-a
-      PORT: "8101"
+      PORT: "8080"
       NODE_PRIORITY: "3"
     ports:
-      - "8101:8101"
+      - "8101:8080"
     volumes:
       - node-a-data:/app/data
     restart: unless-stopped
@@ -130,10 +131,10 @@ services:
     environment:
       KAFKA_BOOTSTRAP: kafka:19092
       NODE_ID: node-b
-      PORT: "8102"
+      PORT: "8080"
       NODE_PRIORITY: "3"
     ports:
-      - "8102:8102"
+      - "8102:8080"
     volumes:
       - node-b-data:/app/data
     restart: unless-stopped
@@ -148,12 +149,23 @@ services:
     environment:
       KAFKA_BOOTSTRAP: kafka:19092
       NODE_ID: node-c
-      PORT: "8103"
+      PORT: "8080"
       NODE_PRIORITY: "3"
     ports:
-      - "8103:8103"
+      - "8103:8080"
     volumes:
       - node-c-data:/app/data
+    restart: unless-stopped
+
+  # Interface Angular (nginx): http://localhost:4200
+  # Serve a aplicacao e reencaminha /coordinator, /central e /nodes/<nodeId> para os componentes.
+  frontend:
+    build:
+      context: ./frontend
+    image: energia/frontend:latest
+    container_name: frontend
+    ports:
+      - "4200:80"
     restart: unless-stopped
 
 volumes:

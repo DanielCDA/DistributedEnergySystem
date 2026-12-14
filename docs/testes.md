@@ -22,7 +22,7 @@ heartbeats, telemetria e confirmacao dos planos.
 
 1. `docker compose up -d` (ou so o Kafka, se o Coordinator correr no IntelliJ).
 2. Executar `LoadGenerator.main` no IntelliJ com os argumentos `20 60` (20 nos, 60 segundos).
-3. Observar em http://localhost:8200 os nos `node-sim-00` a `node-sim-19` e o plano; em http://localhost:8090 as particoes do `energy.telemetry`.
+3. Observar na interface (http://localhost:4200) os nos `node-sim-00` a `node-sim-19` e o plano; em http://localhost:8090 as particoes do `energy.telemetry`.
 4. Quando o gerador termina, os 20 nos deixam de dar sinais e, passados cerca de 6 s, o Coordinator declara-os todos indisponiveis.
 
 ## Duplicados e atrasados com a rede a correr

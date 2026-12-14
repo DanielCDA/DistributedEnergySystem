@@ -15,9 +15,9 @@ fi
 docker run -d --name "$NODE_ID" --restart unless-stopped \
   --network energia_default \
   -e KAFKA_BOOTSTRAP=kafka:19092 \
-  -e NODE_ID="$NODE_ID" -e PORT="$PORT" -e NODE_PRIORITY="$PRIORITY" \
-  -p "$PORT:$PORT" \
+  -e NODE_ID="$NODE_ID" -e PORT=8080 -e NODE_PRIORITY="$PRIORITY" \
+  -p "$PORT:8080" \
   -v "energia_${NODE_ID}-data:/app/data" \
   energia/consumer-node:latest
 
-echo "No $NODE_ID a arrancar em http://localhost:$PORT (aparece no Coordinator em http://localhost:8200)"
+echo "No $NODE_ID a arrancar em http://localhost:$PORT (API); aparece na interface em http://localhost:4200"

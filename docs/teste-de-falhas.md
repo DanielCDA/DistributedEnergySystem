@@ -3,7 +3,7 @@
 Para cada falha: o que fazer, o que **se espera** (segundo o codigo) e uma coluna **Observado** para preencheres
 quando correres o teste. Nao preenchas a coluna sem o ter feito: e isso que vais mostrar na defesa.
 
-Rede completa a correr: `docker compose up -d --build`. Coordinator em http://localhost:8200, Kafka UI em http://localhost:8090.
+Rede completa a correr: `docker compose up -d --build`. Interface Angular em http://localhost:4200 (a API do Coordinator tambem em http://localhost:8200), Kafka UI em http://localhost:8090.
 Ver os logs de um componente: `docker compose logs -f coordinator`.
 
 ## 1. Parar um no (demo 10)
@@ -24,7 +24,7 @@ Ver os logs de um componente: `docker compose logs -f coordinator`.
 
 | Passo | Comando | Esperado | Observado |
 |---|---|---|---|
-| Parar | `docker compose stop kafka` | Os produtores bloqueiam no maximo 3 s por envio (`max.block.ms`) e registam erro; as paginas dos nos continuam a funcionar (a API REST e a base H2 nao dependem do Kafka); sem eventos, o Coordinator deixa de receber heartbeats e acaba por marcar todos os nos como indisponiveis | |
+| Parar | `docker compose stop kafka` | Os produtores bloqueiam no maximo 3 s por envio (`max.block.ms`) e registam erro; a gestao dos nos pela interface continua a funcionar (a API REST e a base H2 nao dependem do Kafka); sem eventos, o Coordinator deixa de receber heartbeats e acaba por marcar todos os nos como indisponiveis | |
 | Arrancar | `docker compose start kafka` | Consumidores e produtores reconectam; os nos voltam a enviar telemetria e o Coordinator recupera-os (`NODE_RECOVERED`) | |
 
 ## 4. Parar a central

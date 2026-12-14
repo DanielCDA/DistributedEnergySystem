@@ -13,3 +13,8 @@ logs/
 # Sistema
 Thumbs.db
 .DS_Store
+
+# Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

@@ -1,5 +1,7 @@
 # Acrescenta um no novo a rede em execucao, SEM alterar codigo nem o docker-compose.yml.
 # Usa a mesma imagem dos nos do Compose; so mudam as variaveis de ambiente.
+# O contentor tem o nome do no (o nginx da interface Angular chega-lhe por <NodeId>:8080);
+# -Port e so a porta no computador. O no aparece sozinho no menu da interface em http://localhost:4200.
 #
 # Uso:  .\scripts\novo-no.ps1 -NodeId node-d -Port 8104 [-Priority 3]
 # Para o remover:  docker rm -f node-d
@@ -19,11 +21,11 @@ if ($LASTEXITCODE -ne 0) {
 docker run -d --name $NodeId --restart unless-stopped `
     --network energia_default `
     -e KAFKA_BOOTSTRAP=kafka:19092 `
-    -e NODE_ID=$NodeId -e PORT=$Port -e NODE_PRIORITY=$Priority `
-    -p "${Port}:${Port}" `
+    -e NODE_ID=$NodeId -e PORT=8080 -e NODE_PRIORITY=$Priority `
+    -p "${Port}:8080" `
     -v "energia_${NodeId}-data:/app/data" `
     energia/consumer-node:latest
 
 if ($LASTEXITCODE -eq 0) {
-    Write-Host "No $NodeId a arrancar em http://localhost:$Port - aparece no Coordinator (http://localhost:8200) em poucos segundos."
+    Write-Host "No $NodeId a arrancar em http://localhost:$Port (API) - aparece na interface (http://localhost:4200) em poucos segundos."
 }

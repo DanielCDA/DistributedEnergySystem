@@ -1,0 +1,28 @@
+<h1>Production and Reserve Central</h1>
+
+@if (central()?.error; as error) {
+  <p class="alert err">Central indisponível: {{ error }}</p>
+}
+
+@if (central()?.data; as c) {
+  <h2>Produção</h2>
+  <section class="cards">
+    <div class="card"><span>Capacidade de produção</span><strong>{{ c.productionCapacityKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Produção actual</span><strong>{{ c.productionKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Limite de fornecimento</span><strong>{{ c.supplyLimitKw | number: '1.0-2' }} kW</strong></div>
+    <div class="card"><span>Fornecido neste ciclo</span><strong>{{ c.grantedThisTickKwh | number: '1.0-2' }} kWh</strong></div>
+  </section>
+
+  <h2>Reserva</h2>
+  <section class="cards">
+    <div class="card"><span>Energia guardada</span><strong>{{ c.storedKwh | number: '1.0-2' }} kWh</strong></div>
+    <div class="card"><span>Capacidade</span><strong>{{ c.storageCapacityKwh | number: '1.0-2' }} kWh</strong></div>
+    <div class="card"><span>Reserva mínima</span><strong>{{ c.minReserveKwh | number: '1.0-2' }} kWh</strong></div>
+    <div class="card"><span>Utilizável</span><strong>{{ c.usableStorageKwh | number: '1.0-2' }} kWh</strong></div>
+  </section>
+  <div class="bar" title="Energia guardada">
+    <div class="fill" [style.width.%]="c.storageCapacityKwh ? (c.storedKwh / c.storageCapacityKwh) * 100 : 0"></div>
+    <div class="mark" [style.left.%]="c.storageCapacityKwh ? (c.minReserveKwh / c.storageCapacityKwh) * 100 : 0" title="Reserva mínima"></div>
+  </div>
+  <p class="muted">Ciclo {{ c.tick }}. A central serve primeiro da produção e depois da reserva, até ao limite de fornecimento; nunca desce da reserva mínima.</p>
+}
