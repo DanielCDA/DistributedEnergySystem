@@ -1,3 +1,10 @@
+name: energia
+
+x-consumer-node-build: &consumer-node-build
+  context: .
+  args:
+    MODULE: consumer-node
+
 services:
 
   kafka:
@@ -55,3 +62,102 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: energia
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+
+  # ---------------------------------------------------------------- aplicacoes (build com Maven dentro do Docker)
+  # No Compose os componentes falam com o Kafka por kafka:19092 (rede interna).
+
+  coordinator:
+    build:
+      context: .
+      args:
+        MODULE: coordinator
+    image: energia/coordinator:latest
+    container_name: coordinator
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+    ports:
+      - "8200:8200"
+    volumes:
+      - coordinator-data:/app/data
+    restart: unless-stopped
+
+  central:
+    build:
+      context: .
+      args:
+        MODULE: central
+    image: energia/central:latest
+    container_name: central
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+    ports:
+      - "8300:8300"
+    restart: unless-stopped
+
+  # O mesmo codigo, tres instancias: so mudam as variaveis de ambiente (NODE_ID e PORT).
+  # Para um no novo sem editar este ficheiro: scripts/novo-no.ps1 (ou novo-no.sh).
+  node-a:
+    build: *consumer-node-build
+    image: energia/consumer-node:latest
+    container_name: node-a
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      NODE_ID: node-a
+      PORT: "8101"
+      NODE_PRIORITY: "3"
+    ports:
+      - "8101:8101"
+    volumes:
+      - node-a-data:/app/data
+    restart: unless-stopped
+
+  node-b:
+    build: *consumer-node-build   # mesma imagem: o build e reutilizado da cache
+    image: energia/consumer-node:latest
+    container_name: node-b
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      NODE_ID: node-b
+      PORT: "8102"
+      NODE_PRIORITY: "3"
+    ports:
+      - "8102:8102"
+    volumes:
+      - node-b-data:/app/data
+    restart: unless-stopped
+
+  node-c:
+    build: *consumer-node-build   # mesma imagem: o build e reutilizado da cache
+    image: energia/consumer-node:latest
+    container_name: node-c
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      NODE_ID: node-c
+      PORT: "8103"
+      NODE_PRIORITY: "3"
+    ports:
+      - "8103:8103"
+    volumes:
+      - node-c-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  coordinator-data:
+  node-a-data:
+  node-b-data:
+  node-c-data:

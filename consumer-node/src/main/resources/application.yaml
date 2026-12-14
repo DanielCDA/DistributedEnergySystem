@@ -4,6 +4,10 @@ server:
     include-message: always
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 4   # o heartbeat e o detector nao esperam por uma tarefa lenta
   application:
     name: consumer-node
   datasource:

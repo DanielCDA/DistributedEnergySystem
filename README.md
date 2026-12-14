@@ -10,8 +10,8 @@ Projecto de Sistemas Distribuidos e Paralelos II.
 | consumer-node | Consumer Node (varias instancias, configuradas por variaveis de ambiente) |
 | coordinator | Coordinator (estado global, duplicados e atrasados, excedentes e defices, painel) |
 | central | Production and Reserve Central |
-| scripts | Scripts de apoio (exemplo do enunciado) |
-| docs | Documentacao, contratos e diagramas |
+| scripts | Scripts de apoio (exemplo do enunciado, novo no, reenvio de eventos) |
+| docs | Documentacao, testes e teste de falhas (contratos e diagramas: dia 6) |
 
 ## Portas
 
@@ -25,9 +25,32 @@ Projecto de Sistemas Distribuidos e Paralelos II.
 
 ## Arrancar
 
-1. `docker compose up -d` (Kafka, topicos e Kafka UI em http://localhost:8090)
-2. No IntelliJ, arrancar `CoordinatorApplication`, `CentralApplication` e uma ou mais `ConsumerNodeApplication`.
+### Tudo em Docker (o que se entrega)
+
+```
+docker compose up -d --build
+```
+
+Sobe o Kafka (KRaft), cria os 5 topicos, o Kafka UI (http://localhost:8090), o Coordinator, a central e tres nos
+(`node-a`, `node-b`, `node-c`). A primeira vez demora porque compila os modulos dentro do Docker.
+
+- Parar um no (demo 10): `docker compose stop node-b` e `docker compose start node-b`.
+- Acrescentar um no novo sem alterar codigo: `.\scripts\novo-no.ps1 -NodeId node-d -Port 8104` (ou `./scripts/novo-no.sh node-d 8104`).
+- Exemplo do enunciado (+5, -3, +4, -3): arrancar o `node-d` e correr `.\scripts\exemplo-enunciado.ps1`.
+- Ver logs: `docker compose logs -f coordinator`. Parar tudo: `docker compose down` (acrescentar `-v` apaga tambem os dados).
+
+### Desenvolvimento no IntelliJ
+
+1. `docker compose up -d kafka kafka-init kafka-ui` (so a infraestrutura).
+2. Arrancar `CoordinatorApplication`, `CentralApplication` e uma ou mais `ConsumerNodeApplication`.
 3. Cada no extra usa a mesma classe com variaveis de ambiente diferentes, por exemplo `NODE_ID=node-b;PORT=8102`.
+
+Nao corras ao mesmo tempo os componentes no IntelliJ e no Docker: usam as mesmas portas.
+
+## Testes
+
+`mvn test` na raiz. Descricao dos testes, teste de carga (20 nos) e teste de duplicados em [docs/testes.md](docs/testes.md);
+roteiro do teste de falhas em [docs/teste-de-falhas.md](docs/teste-de-falhas.md).
 
 ## Variaveis de ambiente do Consumer Node
 

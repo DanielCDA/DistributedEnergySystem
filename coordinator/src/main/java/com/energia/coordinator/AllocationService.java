@@ -116,6 +116,43 @@ public class AllocationService {
         }
     }
 
+    /**
+     * Um no deixou de dar sinais: passa a UNAVAILABLE e as alocacoes em que participava sao canceladas.
+     * Como o no ja nao conta para os calculos, a impressao digital muda e o proximo ciclo de avaliacao
+     * (no maximo 1 s) publica um plano novo, ja sem ele. E synchronized como o resto: nao ha
+     * nenhuma avaliacao a meio enquanto o estado do no muda.
+     *
+     * @return quantas alocacoes foram canceladas
+     */
+    public synchronized int onNodeUnavailable(String nodeId) {
+        NodeView view = state.get(nodeId);
+        if (view != null) {
+            view.setStatus("UNAVAILABLE");
+        }
+
+        List<Allocation> active = repository.findByStatusIn(
+                List.of(AllocationStatus.PROPOSED, AllocationStatus.CONFIRMED));
+        List<Allocation> affected = new ArrayList<>();
+        for (Allocation a : active) {
+            if (nodeId.equals(a.getFromNodeId()) || nodeId.equals(a.getToNodeId())) {
+                a.setStatus(AllocationStatus.CANCELLED);
+                affected.add(a);
+            }
+        }
+        if (!affected.isEmpty()) {
+            repository.saveAll(affected);
+        }
+
+        ledger.clear(nodeId);
+        planConfirmed.remove(nodeId);
+        if (planParticipants.contains(nodeId)) {
+            planStatus = "CANCELLED";   // o plano em vigor incluia este no
+        }
+        currentFingerprint = "";        // forca um plano novo no proximo ciclo
+        blockedUntilMillis = 0;
+        return affected.size();
+    }
+
     public synchronized PlanView view() {
         return new PlanView(planVersion, planStatus,
                 planParticipants.stream().sorted().toList(),

@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentMap;
 @Component
 public class GlobalState {
 
-    public enum Result { NEW_NODE, UPDATED, STALE }
+    /** NEW_NODE: no visto pela primeira vez. RECOVERED: no que estava UNAVAILABLE e voltou. STALE: evento atrasado. */
+    public enum Result { NEW_NODE, UPDATED, RECOVERED, STALE }
 
     private final ConcurrentMap<String, NodeView> nodes = new ConcurrentHashMap<>();
 
@@ -25,15 +26,23 @@ public class GlobalState {
             if (sequence <= view.getLastSequence()) {
                 return Result.STALE;
             }
+            boolean wasUnavailable = "UNAVAILABLE".equals(view.getStatus());
             view.setLastSequence(sequence);
             view.setSnapshot(snapshot);
             view.setLastSeenMillis(System.currentTimeMillis());
             view.setStatus("AVAILABLE");
-            return isNew ? Result.NEW_NODE : Result.UPDATED;
+            if (isNew) {
+                return Result.NEW_NODE;
+            }
+            return wasUnavailable ? Result.RECOVERED : Result.UPDATED;
         }
     }
 
-    /** Regista um sinal de vida (heartbeat) de um no ja conhecido. */
+    /**
+     * Regista um sinal de vida (heartbeat) de um no ja conhecido.
+     * Um no UNAVAILABLE so volta a AVAILABLE quando enviar telemetria nova (o seu estado actual),
+     * para a rede nunca planear com uma fotografia velha.
+     */
     public void touch(String nodeId) {
         NodeView view = nodes.get(nodeId);
         if (view != null) {

@@ -68,6 +68,12 @@ public class TelemetryProcessor {
         processed.incrementAndGet();
         if (result == GlobalState.Result.NEW_NODE) {
             operations.log("NODE_REGISTERED", event.nodeId(), "no registado na rede");
+        } else if (result == GlobalState.Result.RECOVERED) {
+            // O no voltou: anuncia-se de novo (limpa a ultima classificacao) e a rede e reavaliada
+            state.get(event.nodeId()).setLastClassification("");
+            publisher.publish(Topics.HEALTH, event.nodeId(), EventTypes.NODE_RECOVERED,
+                    Map.of("nodeId", event.nodeId()), null);
+            operations.log("NODE_RECOVERED", event.nodeId(), "no voltou a enviar estado; rede reavaliada com ele");
         }
         detect(state.get(event.nodeId()), snapshot);
         deduplication.markProcessed(event.eventId());
