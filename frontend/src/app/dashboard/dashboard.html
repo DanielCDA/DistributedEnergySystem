@@ -1,49 +1,173 @@
-<h1>Rede de energia</h1>
+<div class="page-head">
+  <div>
+    <h1>Rede de energia</h1>
+    <p class="subtitle">Topologia, fluxos em tempo real e plano de alocação do Coordinator</p>
+  </div>
+</div>
 
 @if (network()?.error; as error) {
   <p class="alert err">Coordinator indisponível: {{ error }}</p>
 }
-
 @if (message(); as m) {
   <p class="alert" [class.ok]="m.ok" [class.err]="!m.ok">{{ m.text }}</p>
 }
 
 @if (network()?.data; as net) {
-  <section class="cards">
-    <div class="card"><span>Excedente total</span><strong class="pos">{{ net.totalSurplusKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Défice total</span><strong class="neg">{{ net.totalDeficitKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card">
-      <span>Balanço da rede</span>
-      <strong [class.pos]="net.networkNetKw >= 0" [class.neg]="net.networkNetKw < 0">{{ net.networkNetKw | number: '1.0-2' }} kW</strong>
+  <!-- ============================================================ KPIs -->
+  <section class="kpis">
+    <div class="card kpi tone-pos">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
+      <div><span class="label">Excedente total</span><span class="kpi-value">{{ net.totalSurplusKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
     </div>
-    <div class="card"><span>Nós disponíveis</span><strong>{{ net.availableNodes }} / {{ net.nodes.length }}</strong></div>
+    <div class="card kpi tone-neg">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></div>
+      <div><span class="label">Défice total</span><span class="kpi-value">{{ net.totalDeficitKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi tone-cyan">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M3 13l2-6 2 6a2.5 2.5 0 0 1-4 0zM17 13l2-6 2 6a2.5 2.5 0 0 1-4 0z"/></svg></div>
+      <div><span class="label">Balanço da rede</span><span class="kpi-value">{{ signed(net.networkNetKw) }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi tone-blue">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 6l4 4M18 6l-4 4M6 18l4-4M18 18l-4-4"/></svg></div>
+      <div><span class="label">Nós disponíveis</span><span class="kpi-value">{{ net.availableNodes }} / {{ net.nodes.length }}<span class="unit">online</span></span></div>
+    </div>
   </section>
 
+  <!-- ============================================================ Topologia + inspector -->
+  <h2>Topologia da micro-rede</h2>
+  <section class="grid-2-1">
+    <div class="card topo">
+      <div class="topo-head">
+        <strong>Fluxo de energia em tempo real</strong>
+        <div class="legend">
+          <span><i style="color: var(--cyan)"></i>Central → nó</span>
+          <span><i style="color: var(--pos)"></i>Transferência entre nós</span>
+          <span><span class="led surplus"></span>Excedente</span>
+          <span><span class="led deficit"></span>Défice</span>
+          <span><span class="led balanced"></span>Equilibrado</span>
+        </div>
+      </div>
+      <svg [attr.viewBox]="'0 0 ' + view.w + ' ' + view.h" role="img" aria-label="Topologia da rede de energia">
+        <!-- grelha de fundo -->
+        @for (gx of [80, 160, 240, 320, 400, 480, 560, 640, 720]; track gx) {
+          <line class="grid-bg" [attr.x1]="gx" y1="0" [attr.x2]="gx" [attr.y2]="view.h" />
+        }
+        @for (gy of [80, 160, 240, 320, 400]; track gy) {
+          <line class="grid-bg" x1="0" [attr.y1]="gy" [attr.x2]="view.w" [attr.y2]="gy" />
+        }
+
+        <!-- ligações central ↔ nó (animadas quando a central fornece o nó) -->
+        @for (t of topoNodes(); track t.node.nodeId) {
+          <line class="link" [class.active]="t.centralKw > 0" [class.down]="t.node.status !== 'AVAILABLE'"
+                [attr.x1]="view.cx" [attr.y1]="view.cy" [attr.x2]="t.x" [attr.y2]="t.y" />
+        }
+
+        <!-- transferências entre nós -->
+        @for (f of flows(); track f.key) {
+          <path class="transfer" [attr.d]="f.path" />
+        }
+
+        <!-- central -->
+        <circle class="central-ring" [attr.cx]="view.cx" [attr.cy]="view.cy" r="68" />
+        <circle class="central-core" [attr.cx]="view.cx" [attr.cy]="view.cy" r="56" />
+        <text class="t-central" [attr.x]="view.cx" [attr.y]="view.cy - 4" text-anchor="middle">CENTRAL</text>
+        <text class="t-small" [attr.x]="view.cx" [attr.y]="view.cy + 13" text-anchor="middle">prod. &amp; reserva</text>
+
+        <!-- nós -->
+        @for (t of topoNodes(); track t.node.nodeId) {
+          <g class="node-g" [class]="'node-g ' + tone(t.node)" [class.selected]="selected()?.nodeId === t.node.nodeId"
+             (click)="select(t.node.nodeId)" (keydown.enter)="select(t.node.nodeId)" tabindex="0" role="button"
+             [attr.aria-label]="'Seleccionar ' + t.node.nodeId">
+            <rect class="node-box" [attr.x]="t.x - 66" [attr.y]="t.y - 32" width="132" height="64" rx="10" />
+            <circle class="led-dot" [class]="'led-dot ' + tone(t.node)" [attr.cx]="t.x - 50" [attr.cy]="t.y - 13" r="4" />
+            <text class="t-name" [attr.x]="t.x - 40" [attr.y]="t.y - 9">{{ t.node.nodeId }}</text>
+            <text class="t-val" [class]="'t-val ' + tone(t.node)" [attr.x]="t.x" [attr.y]="t.y + 18" text-anchor="middle">{{ signed(t.node.netKw) }} kW</text>
+          </g>
+        }
+
+        <!-- etiquetas de potência (por cima de tudo) -->
+        @for (t of topoNodes(); track t.node.nodeId) {
+          @if (t.centralKw > 0) {
+            <g class="flow-badge central">
+              <rect [attr.x]="(view.cx + t.x) / 2 - 30" [attr.y]="(view.cy + t.y) / 2 - 11" width="60" height="22" rx="11" />
+              <text [attr.x]="(view.cx + t.x) / 2" [attr.y]="(view.cy + t.y) / 2 + 4" text-anchor="middle">{{ t.centralKw | number: '1.0-2' }} kW</text>
+            </g>
+          }
+        }
+        @for (f of flows(); track f.key) {
+          <g class="flow-badge">
+            <rect [attr.x]="f.labelX - 30" [attr.y]="f.labelY - 11" width="60" height="22" rx="11" />
+            <text [attr.x]="f.labelX" [attr.y]="f.labelY + 4" text-anchor="middle">{{ f.kw | number: '1.0-2' }} kW</text>
+          </g>
+        }
+      </svg>
+    </div>
+
+    <aside class="card panel inspector">
+      @if (selected(); as s) {
+        <div class="inspector-head">
+          <h3><span class="led" [class]="'led ' + tone(s)"></span>{{ s.nodeId }}</h3>
+          <span class="badge" [class]="'badge b-' + s.status.toLowerCase()">{{ s.status }}</span>
+        </div>
+        <div>
+          <span class="badge" [class]="'badge b-' + s.classification.toLowerCase()">{{ situation(s.classification) }}</span>
+          <span class="badge">prioridade {{ s.nodePriority }}</span>
+          <span class="badge">{{ s.deviceCount }} dispositivos</span>
+        </div>
+        <div class="facts">
+          <div class="fact"><span>Produção</span><strong class="pos">{{ s.productionKw | number: '1.0-2' }} kW</strong></div>
+          <div class="fact"><span>Consumo</span><strong class="neg">{{ s.consumptionKw | number: '1.0-2' }} kW</strong></div>
+          <div class="fact"><span>Balanço</span><strong [class.pos]="s.netKw > 0" [class.neg]="s.netKw < 0">{{ signed(s.netKw) }} kW</strong></div>
+          <div class="fact"><span>Visto há</span><strong>{{ s.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</strong></div>
+          <div class="fact wide">
+            <span>Bateria</span>
+            <strong class="amber">{{ s.storedKwh | number: '1.0-2' }} / {{ s.capacityKwh | number: '1.0-2' }} kWh</strong>
+            <div class="minibar"><div [style.width.%]="s.capacityKwh ? (s.storedKwh / s.capacityKwh) * 100 : 0"></div></div>
+          </div>
+        </div>
+        <div>
+          @for (a of selectedAllocations(); track $index) {
+            <span class="tag flow">{{ a.type }} {{ a.fromNodeId }} → {{ a.toNodeId }} · {{ a.powerKw | number: '1.0-2' }} kW</span>
+          } @empty {
+            <p class="hint">Sem alocações para este nó no plano em vigor.</p>
+          }
+        </div>
+        <a class="btn open" [routerLink]="['/nos', s.nodeId]">Abrir painel completo do nó →</a>
+      } @else {
+        <p class="hint">Ainda não há nós registados. Clique num nó do mapa para ver o resumo.</p>
+      }
+    </aside>
+  </section>
+
+  <!-- ============================================================ Tabela de nós -->
   <h2>Nós</h2>
   <div class="scroll">
     <table>
       <thead>
         <tr>
           <th>Nó</th><th>Estado</th><th>Prioridade</th><th>Produção (kW)</th><th>Consumo (kW)</th>
-          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th><th>Acções</th>
+          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th><th></th>
         </tr>
       </thead>
       <tbody>
         @for (n of net.nodes; track n.nodeId) {
           <tr [class.muted]="n.status !== 'AVAILABLE'">
-            <td><a [routerLink]="['/nos', n.nodeId]">{{ n.nodeId }}</a></td>
+            <td class="mono"><span class="led" [class]="'led ' + tone(n)" style="display: inline-block; margin-right: 8px"></span>{{ n.nodeId }}</td>
             <td><span class="badge" [class]="'badge b-' + n.status.toLowerCase()">{{ n.status }}</span></td>
-            <td>{{ n.nodePriority }}</td>
-            <td>{{ n.productionKw | number: '1.0-2' }}</td>
-            <td>{{ n.consumptionKw | number: '1.0-2' }}</td>
-            <td [class.pos]="n.netKw > 0" [class.neg]="n.netKw < 0">{{ n.netKw > 0 ? '+' : '' }}{{ n.netKw | number: '1.0-2' }}</td>
-            <td>{{ n.classification === 'SURPLUS' ? 'Excedente' : n.classification === 'DEFICIT' ? 'Défice' : 'Equilibrado' }}</td>
-            <td>{{ n.storedKwh | number: '1.0-2' }} / {{ n.capacityKwh | number: '1.0-2' }}</td>
-            <td>{{ n.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</td>
-            <td class="actions"><button class="danger" (click)="removeNode(n.nodeId)">Eliminar</button></td>
+            <td class="num">{{ n.nodePriority }}</td>
+            <td class="num">{{ n.productionKw | number: '1.0-2' }}</td>
+            <td class="num">{{ n.consumptionKw | number: '1.0-2' }}</td>
+            <td class="num" [class.pos]="n.netKw > 0" [class.neg]="n.netKw < 0">{{ signed(n.netKw) }}</td>
+            <td><span class="badge" [class]="'badge b-' + n.classification.toLowerCase()">{{ situation(n.classification) }}</span></td>
+            <td class="num">{{ n.storedKwh | number: '1.0-2' }} / {{ n.capacityKwh | number: '1.0-2' }}</td>
+            <td class="num">{{ n.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</td>
+            <td class="actions">
+              <a class="btn secondary" [routerLink]="['/nos', n.nodeId]">Abrir</a>
+              <button type="button" class="danger" (click)="removeNode(n.nodeId)">Eliminar</button>
+            </td>
           </tr>
         } @empty {
-          <tr><td colspan="10">Ainda não há nós registados.</td></tr>
+          <tr><td colspan="10" class="empty">Ainda não há nós registados.</td></tr>
         }
       </tbody>
     </table>
@@ -54,13 +178,13 @@
   <h2>Nós eliminados</h2>
   <div class="scroll">
     <table>
-      <thead><tr><th>Nó</th><th>Eliminado em</th><th>Acções</th></tr></thead>
+      <thead><tr><th>Nó</th><th>Eliminado em</th><th></th></tr></thead>
       <tbody>
         @for (r of removedNodes()?.data; track r.nodeId) {
           <tr>
-            <td>{{ r.nodeId }}</td>
-            <td class="small">{{ r.removedAtMillis | date: 'dd/MM HH:mm:ss' }}</td>
-            <td class="actions"><button class="secondary" (click)="readmitNode(r.nodeId)">Readmitir</button></td>
+            <td class="mono">{{ r.nodeId }}</td>
+            <td class="num small">{{ r.removedAtMillis | date: 'dd/MM HH:mm:ss' }}</td>
+            <td class="actions"><button type="button" class="secondary" (click)="readmitNode(r.nodeId)">Readmitir</button></td>
           </tr>
         }
       </tbody>
@@ -68,77 +192,96 @@
   </div>
 }
 
-<h2>Plano de alocação</h2>
+<!-- ============================================================ Plano em vigor -->
+<h2>Plano de alocação em vigor</h2>
 @if (plan()?.data; as p) {
-  <div class="panel">
-    <p>
+  <div class="card panel plan-card" [class]="'card panel plan-card status-' + p.status.toLowerCase()">
+    <div class="plan-title">
       <strong>Plano v{{ p.planVersion }}</strong>
       <span class="badge" [class]="'badge b-' + p.status.toLowerCase()">{{ p.status }}</span>
-      &nbsp; confirmado por {{ p.confirmedBy.length }} de {{ p.participants.length }}
-      @if (p.participants.length) { <span class="muted">({{ p.confirmedBy.join(', ') || 'ninguém ainda' }})</span> }
-    </p>
-    <p>
-      <strong>Falta antes da central:</strong>
-      @for (e of entries(p.residualKw); track e.node) { <span class="tag">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { nada }
-    </p>
-    <p>
-      <strong>Energia não satisfeita:</strong>
-      @for (e of entries(p.unmetKw); track e.node) { <span class="tag warn">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { nenhuma }
-    </p>
-  </div>
-  <div class="scroll">
-    <table>
-      <thead><tr><th>Tipo</th><th>Origem</th><th>Destino</th><th>Potência (kW)</th></tr></thead>
-      <tbody>
-        @for (a of p.allocations; track $index) {
-          <tr><td>{{ a.type }}</td><td>{{ a.fromNodeId }}</td><td>{{ a.toNodeId }}</td><td>{{ a.powerKw | number: '1.0-2' }}</td></tr>
-        } @empty {
-          <tr><td colspan="4">Sem alocações (rede equilibrada ou ainda sem plano).</td></tr>
-        }
-      </tbody>
-    </table>
+      <span class="muted">
+        confirmado por <span class="mono">{{ p.confirmedBy.length }} / {{ p.participants.length }}</span>
+        @if (p.participants.length) { ({{ p.confirmedBy.join(', ') || 'ninguém ainda' }}) }
+      </span>
+    </div>
+    <div class="plan-facts">
+      <div>
+        <span class="lbl">Falta antes da central</span>
+        @for (e of entries(p.residualKw); track e.node) { <span class="tag">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { <span class="pos">nada</span> }
+      </div>
+      <div>
+        <span class="lbl">Energia não satisfeita</span>
+        @for (e of entries(p.unmetKw); track e.node) { <span class="tag warn">{{ e.node }}: {{ e.kw | number: '1.0-2' }} kW</span> } @empty { <span class="pos">nenhuma</span> }
+      </div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Tipo</th><th>Origem</th><th>Destino</th><th>Potência (kW)</th></tr></thead>
+        <tbody>
+          @for (a of p.allocations; track $index) {
+            <tr>
+              <td><span class="badge" [class.b-central]="a.type === 'CENTRAL_SUPPLY'" [class.b-confirmed]="a.type === 'TRANSFER'" [class.b-storage]="a.type.startsWith('BATTERY')" [class.b-shed]="a.type === 'LOAD_SHEDDING'">{{ a.type }}</span></td>
+              <td class="mono">{{ a.fromNodeId }}</td>
+              <td class="mono"><span class="arrow">→</span>{{ a.toNodeId }}</td>
+              <td class="num">{{ a.powerKw | number: '1.0-2' }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="empty">Sem alocações (rede equilibrada ou ainda sem plano).</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
   </div>
 } @else if (plan()?.error; as error) {
   <p class="alert err">{{ error }}</p>
 }
 
-<h2>Histórico de alocações</h2>
-<div class="scroll">
-  <table>
-    <thead><tr><th>Id</th><th>Plano</th><th>Tipo</th><th>Origem</th><th>Destino</th><th>kW</th><th>Estado</th></tr></thead>
-    <tbody>
-      @for (a of history()?.data; track a.allocationId) {
-        <tr>
-          <td class="small">{{ a.allocationId }}</td><td>{{ a.planVersion }}</td><td>{{ a.type }}</td>
-          <td>{{ a.fromNodeId }}</td><td>{{ a.toNodeId }}</td><td>{{ a.powerKw | number: '1.0-2' }}</td>
-          <td><span class="badge" [class]="'badge b-' + a.status.toLowerCase()">{{ a.status }}</span></td>
-        </tr>
-      } @empty {
-        <tr><td colspan="7">Sem histórico.</td></tr>
-      }
-    </tbody>
-  </table>
-</div>
+<!-- ============================================================ Histórico (recolhível) -->
+<details class="collapse" open>
+  <summary>Histórico de alocações</summary>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Id</th><th>Plano</th><th>Tipo</th><th>Origem</th><th>Destino</th><th>kW</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (a of history()?.data; track a.allocationId) {
+          <tr>
+            <td class="num small">{{ a.allocationId }}</td><td class="num">{{ a.planVersion }}</td><td class="small">{{ a.type }}</td>
+            <td class="mono">{{ a.fromNodeId }}</td><td class="mono">{{ a.toNodeId }}</td><td class="num">{{ a.powerKw | number: '1.0-2' }}</td>
+            <td><span class="badge" [class]="'badge b-' + a.status.toLowerCase()">{{ a.status }}</span></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7" class="empty">Sem histórico.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</details>
 
+<!-- ============================================================ Eventos e operações -->
 <h2>Eventos processados</h2>
-<section class="cards">
+<section class="metrics-row">
   @for (m of metrics(); track m.label) {
-    <div class="card"><span>{{ m.label }}</span><strong>{{ m.value }}</strong></div>
+    <div class="card kpi compact tone-slate"><div><span class="label">{{ m.label }}</span><span class="kpi-value">{{ m.value }}</span></div></div>
   }
 </section>
 
-<h2>Últimas operações</h2>
-<div class="scroll">
-  <table>
-    <thead><tr><th>Hora</th><th>Operação</th><th>Nó</th><th>Detalhe</th></tr></thead>
-    <tbody>
-      @for (o of operations()?.data; track o.id) {
-        <tr>
-          <td class="small">{{ o.createdAt | date: 'HH:mm:ss' }}</td><td>{{ o.kind }}</td><td>{{ o.nodeId }}</td><td>{{ o.details }}</td>
-        </tr>
-      } @empty {
-        <tr><td colspan="4">Sem operações.</td></tr>
-      }
-    </tbody>
-  </table>
-</div>
+<details class="collapse" open>
+  <summary>Últimas operações</summary>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Hora</th><th>Operação</th><th>Nó</th><th>Detalhe</th></tr></thead>
+      <tbody>
+        @for (o of operations()?.data; track o.id) {
+          <tr>
+            <td class="num small">{{ o.createdAt | date: 'HH:mm:ss' }}</td>
+            <td class="mono small">{{ o.kind }}</td>
+            <td class="mono">{{ o.nodeId }}</td>
+            <td class="small">{{ o.details }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="empty">Sem operações.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</details>

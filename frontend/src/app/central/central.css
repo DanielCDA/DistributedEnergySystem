@@ -1,0 +1,31 @@
+.reserve { padding: 18px; }
+.seg-bar { position: relative; display: flex; height: 26px; border-radius: 8px; overflow: hidden; background: var(--bg-inner); border: 1px solid var(--line); margin: 6px 0 12px; }
+.seg-bar > div { height: 100%; transition: width 0.6s ease; }
+.seg-protected { background: repeating-linear-gradient(135deg, rgba(245, 158, 11, 0.85) 0 7px, rgba(244, 63, 94, 0.7) 7px 14px); }
+.seg-usable { background: linear-gradient(90deg, var(--cyan), var(--pos)); box-shadow: 0 0 14px rgba(6, 182, 212, 0.4) inset; }
+.seg-free { background: transparent; }
+.seg-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.seg-scale { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--muted); }
+.seg-legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 12px; font-size: 12px; color: var(--text-dim); }
+.seg-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.seg-legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+.seg-legend strong { font-family: var(--font-mono); color: var(--text); }
+.note { margin: 14px 0 0; font-size: 12.5px; color: var(--text-dim); }
+
+.chart-card { padding: 14px 16px 10px; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 4px; }
+.chart-head strong { font-size: 13px; }
+.chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
+.chart-legend i.dash { border-top-style: dashed; }
+.chart-legend i.box { height: 9px; border: none; border-radius: 2px; }
+svg.chart { display: block; width: 100%; height: auto; }
+.axis { stroke: var(--line); stroke-width: 1; }
+.axis-text { fill: var(--muted); font: 10px var(--font-mono); }
+.s-prod { fill: none; stroke: var(--cyan); stroke-width: 2.2; filter: drop-shadow(0 0 4px rgba(6, 182, 212, 0.6)); }
+.s-prod-area { fill: url(#prodFill); stroke: none; }
+.s-limit { fill: none; stroke: var(--amber); stroke-width: 1.6; stroke-dasharray: 6 5; }
+.s-demand { fill: none; stroke: var(--neg); stroke-width: 2; }
+.s-bar { fill: rgba(59, 130, 246, 0.35); stroke: rgba(59, 130, 246, 0.7); stroke-width: 1; }
+.empty-chart { display: grid; place-items: center; height: 200px; color: var(--muted); font-size: 13px; text-align: center; }

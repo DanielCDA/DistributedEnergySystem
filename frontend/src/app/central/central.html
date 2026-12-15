@@ -1,4 +1,10 @@
-<h1>Production and Reserve Central</h1>
+<div class="page-head">
+  <div>
+    <h1>Production &amp; Reserve Central</h1>
+    <p class="subtitle">Produção central simulada, limite de fornecimento e reserva da comunidade</p>
+  </div>
+  @if (central()?.data; as c) { <span class="badge b-central">CICLO {{ c.tick }}</span> }
+</div>
 
 @if (central()?.error; as error) {
   <p class="alert err">Central indisponível: {{ error }}</p>
@@ -6,23 +12,109 @@
 
 @if (central()?.data; as c) {
   <h2>Produção</h2>
-  <section class="cards">
-    <div class="card"><span>Capacidade de produção</span><strong>{{ c.productionCapacityKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Produção actual</span><strong>{{ c.productionKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Limite de fornecimento</span><strong>{{ c.supplyLimitKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Fornecido neste ciclo</span><strong>{{ c.grantedThisTickKwh | number: '1.0-2' }} kWh</strong></div>
+  <section class="kpis">
+    <div class="card kpi tone-cyan">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10l5 3V8l5 3V5l4 2v14"/></svg></div>
+      <div><span class="label">Capacidade de produção</span><span class="kpi-value">{{ c.productionCapacityKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi tone-pos">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+      <div><span class="label">Produção actual</span><span class="kpi-value">{{ c.productionKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi tone-amber">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M12 4v4M12 16v4"/><circle cx="12" cy="12" r="9"/></svg></div>
+      <div><span class="label">Limite de fornecimento</span><span class="kpi-value">{{ c.supplyLimitKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi tone-blue">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div><span class="label">Fornecido neste ciclo</span><span class="kpi-value">{{ c.grantedThisTickKwh | number: '1.0-2' }}<span class="unit">kWh</span></span></div>
+    </div>
   </section>
 
   <h2>Reserva</h2>
-  <section class="cards">
-    <div class="card"><span>Energia guardada</span><strong>{{ c.storedKwh | number: '1.0-2' }} kWh</strong></div>
-    <div class="card"><span>Capacidade</span><strong>{{ c.storageCapacityKwh | number: '1.0-2' }} kWh</strong></div>
-    <div class="card"><span>Reserva mínima</span><strong>{{ c.minReserveKwh | number: '1.0-2' }} kWh</strong></div>
-    <div class="card"><span>Utilizável</span><strong>{{ c.usableStorageKwh | number: '1.0-2' }} kWh</strong></div>
+  <section class="kpis">
+    <div class="card kpi tone-pos">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2M7 11v2M11 11v2"/></svg></div>
+      <div><span class="label">Energia guardada</span><span class="kpi-value">{{ c.storedKwh | number: '1.0-2' }}<span class="unit">kWh</span></span></div>
+    </div>
+    <div class="card kpi tone-slate">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2"/></svg></div>
+      <div><span class="label">Capacidade</span><span class="kpi-value">{{ c.storageCapacityKwh | number: '1.0-2' }}<span class="unit">kWh</span></span></div>
+    </div>
+    <div class="card kpi tone-amber">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+      <div><span class="label">Reserva mínima</span><span class="kpi-value">{{ c.minReserveKwh | number: '1.0-2' }}<span class="unit">kWh</span></span></div>
+    </div>
+    <div class="card kpi tone-cyan">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div><span class="label">Utilizável</span><span class="kpi-value">{{ c.usableStorageKwh | number: '1.0-2' }}<span class="unit">kWh</span></span></div>
+    </div>
   </section>
-  <div class="bar" title="Energia guardada">
-    <div class="fill" [style.width.%]="c.storageCapacityKwh ? (c.storedKwh / c.storageCapacityKwh) * 100 : 0"></div>
-    <div class="mark" [style.left.%]="c.storageCapacityKwh ? (c.minReserveKwh / c.storageCapacityKwh) * 100 : 0" title="Reserva mínima"></div>
-  </div>
-  <p class="muted">Ciclo {{ c.tick }}. A central serve primeiro da produção e depois da reserva, até ao limite de fornecimento; nunca desce da reserva mínima.</p>
+
+  @if (segments(); as s) {
+    <div class="card panel reserve">
+      <div class="seg-bar" role="img"
+           [attr.aria-label]="'Reserva: ' + c.storedKwh + ' de ' + c.storageCapacityKwh + ' kWh, reserva mínima ' + c.minReserveKwh + ' kWh'">
+        <div class="seg-protected" [style.width.%]="s.protectedPct" title="Reserva mínima protegida"></div>
+        <div class="seg-usable" [style.width.%]="s.usablePct" title="Energia utilizável"></div>
+        <div class="seg-free" [style.width.%]="s.freePct" title="Espaço livre"></div>
+        <div class="seg-mark" [style.left.%]="s.reservePct" title="Limite da reserva mínima"></div>
+      </div>
+      <div class="seg-scale"><span>0 kWh</span><span>{{ c.storageCapacityKwh | number: '1.0-2' }} kWh</span></div>
+      <div class="seg-legend">
+        <span><i class="seg-protected"></i>Reserva mínima protegida <strong>{{ s.protectedKwh | number: '1.0-2' }} kWh</strong></span>
+        <span><i class="seg-usable"></i>Utilizável <strong>{{ s.usableKwh | number: '1.0-2' }} kWh</strong></span>
+        <span><i style="background: var(--bg-inner); border: 1px solid var(--line-hover)"></i>Livre <strong>{{ s.freeKwh | number: '1.0-2' }} kWh</strong></span>
+        <span>Carga <strong>{{ s.fillPct | number: '1.0-0' }}%</strong></span>
+      </div>
+      <p class="note">
+        Ciclo <span class="mono">{{ c.tick }}</span>. A central serve primeiro da produção e depois da reserva, até ao limite de
+        fornecimento; nunca desce da reserva mínima.
+      </p>
+    </div>
+  }
 }
+
+<h2>Curva de carga e despacho</h2>
+<div class="card chart-card">
+  <div class="chart-head">
+    <strong>Últimas 24 horas simuladas</strong>
+    <div class="chart-legend">
+      <span><i style="color: var(--cyan)"></i>Produção da central (kW)</span>
+      <span><i class="dash" style="color: var(--amber)"></i>Limite de fornecimento (kW)</span>
+      <span><i style="color: var(--neg)"></i>Procura da rede: défice total (kW)</span>
+      <span><i class="box" style="background: rgba(59, 130, 246, 0.5)"></i>Fornecido (kWh)</span>
+    </div>
+  </div>
+  @if (plot(); as p) {
+    <svg class="chart" [attr.viewBox]="'0 0 ' + chart.w + ' ' + chart.h" role="img" aria-label="Curva de carga e despacho da central">
+      <defs>
+        <linearGradient id="prodFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.35" />
+          <stop offset="100%" stop-color="#06b6d4" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      @for (t of p.ticks; track t.y) {
+        <line class="axis" [attr.x1]="chart.left" [attr.x2]="chart.w - chart.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+        <text class="axis-text" [attr.x]="chart.left - 8" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text>
+      }
+      @for (b of p.bars; track $index) {
+        <rect class="s-bar" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h" rx="2" />
+      }
+      <path class="s-prod-area" [attr.d]="p.productionArea" />
+      <path class="s-limit" [attr.d]="p.limit" />
+      <path class="s-demand" [attr.d]="p.demand" />
+      <path class="s-prod" [attr.d]="p.production" />
+      @for (l of p.labels; track $index) {
+        @if (l.show) {
+          <text class="axis-text" [attr.x]="l.x" [attr.y]="p.baseY + 18" text-anchor="middle">{{ l.text }}</text>
+        }
+      }
+    </svg>
+  } @else {
+    <div class="empty-chart">
+      A recolher amostras… o gráfico aparece após 2 horas simuladas (cerca de 20 s).<br />
+      A central não guarda histórico: a curva é construída pela interface desde que foi aberta.
+    </div>
+  }
+</div>

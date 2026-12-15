@@ -1,12 +1,23 @@
 <header class="top">
-  <a class="brand" routerLink="/">⚡ Energia distribuída</a>
-  <nav>
-    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Rede</a>
-    <a routerLink="/central" routerLinkActive="active">Central</a>
-    <span class="sep"></span>
+  <a class="brand" routerLink="/">
+    <span class="bolt">⚡</span> Energia Distribuída
+  </a>
+  @if (network()?.data) {
+    <span class="live"><span class="pulse"></span>LIVE · COORDINATOR ACTIVO</span>
+  } @else if (network()?.error) {
+    <span class="live off" [title]="network()?.error ?? ''"><span class="pulse"></span>OFFLINE · COORDINATOR</span>
+  }
+
+  <nav class="tabs">
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Rede <small>Topologia &amp; fluxo</small></a>
+    <a routerLink="/central" routerLinkActive="active">Central <small>Produção &amp; reserva</small></a>
+  </nav>
+
+  <nav class="pills" aria-label="Nós">
     @for (n of network()?.data?.nodes; track n.nodeId) {
-      <a [routerLink]="['/nos', n.nodeId]" routerLinkActive="active">
-        <span class="dot" [class.down]="n.status !== 'AVAILABLE'"></span>{{ n.nodeId }}
+      <a class="pill" [class.down]="n.status !== 'AVAILABLE'" [routerLink]="['/nos', n.nodeId]" routerLinkActive="active"
+         [title]="n.nodeId + ' · ' + n.status">
+        <span class="led" [class]="'led ' + led(n.status, n.classification)"></span>{{ n.nodeId }}
       </a>
     }
   </nav>

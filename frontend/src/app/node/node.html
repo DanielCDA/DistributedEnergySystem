@@ -1,4 +1,16 @@
-<h1>Nó {{ nodeId() }}</h1>
+<div class="page-head node-title">
+  <h1>{{ nodeId() }}</h1>
+  @if (node()?.data; as n) {
+    <span class="badge b-available"><span class="led surplus" style="width: 6px; height: 6px"></span>ONLINE</span>
+    <span class="badge" [class.b-surplus]="n.balance.netKw > 0" [class.b-deficit]="n.balance.netKw < 0" [class.b-balanced]="n.balance.netKw === 0">
+      balanço {{ signed(n.balance.netKw) }} kW
+    </span>
+    <span class="badge">prioridade {{ n.balance.nodePriority }}</span>
+  } @else if (node()?.error) {
+    <span class="badge b-unavailable">OFFLINE</span>
+  }
+</div>
+<p class="subtitle">Consumer Node · dispositivos, balanço local e ordens do Coordinator</p>
 
 @if (node()?.error; as error) {
   <p class="alert err">{{ error }}</p>
@@ -9,59 +21,90 @@
 }
 
 @if (node()?.data; as n) {
-  <section class="cards">
-    <div class="card"><span>Produção</span><strong>{{ n.balance.productionKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Consumo desejado</span><strong>{{ n.balance.consumptionKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card">
-      <span>Balanço</span>
-      <strong [class.pos]="n.balance.netKw > 0" [class.neg]="n.balance.netKw < 0">{{ n.balance.netKw > 0 ? '+' : '' }}{{ n.balance.netKw | number: '1.0-2' }} kW</strong>
+  <!-- ============================================================ Relógio simulado -->
+  <div class="card clock">
+    <div class="clock-now">
+      <div class="clock-face" [class.moving]="clockMoving()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path class="hand" d="M12 12V7"/><path d="M12 12h3"/></svg>
+      </div>
+      <div>
+        <small>Hora simulada</small>
+        <strong>Agora: {{ n.balance.simHour | number: '1.0-1' }} h</strong>
+        <small>1 hora simulada = 10 s</small>
+      </div>
     </div>
-    <div class="card"><span>Consumo cortado</span><strong>{{ n.balance.shedKw | number: '1.0-2' }} kW</strong></div>
-    <div class="card"><span>Bateria</span><strong>{{ n.balance.storage.storedKwh | number: '1.0-2' }} / {{ n.balance.storage.capacityKwh | number: '1.0-2' }} kWh</strong></div>
-    <div class="card"><span>Carga / descarga máx.</span><strong>{{ n.balance.storage.maxChargeKw | number: '1.0-2' }} / {{ n.balance.storage.maxDischargeKw | number: '1.0-2' }} kW</strong></div>
-  </section>
-
-  <h2>Hora simulada</h2>
-  <div class="panel row">
-    <span>Agora: <strong>{{ n.balance.simHour | number: '1.0-1' }} h</strong> (1 hora simulada = 10 s)</span>
-    <label>Fixar em (0 a 23) <input type="number" min="0" max="23" step="1" [(ngModel)]="hour" name="hour" /></label>
-    <button type="button" (click)="setHour(hour)">Fixar</button>
-    <button type="button" class="secondary" (click)="setHour(-1)">Relógio em movimento</button>
+    <div class="clock-fix">
+      <label>Fixar em (0 a 23) <input type="number" min="0" max="23" step="1" [(ngModel)]="hour" name="hour" /></label>
+      <button type="button" (click)="setHour(hour)">Fixar</button>
+    </div>
+    <button type="button" class="toggle" [class.on]="clockMoving()" (click)="clockMoving() ? setHour(hour) : setHour(-1)"
+            [title]="clockMoving() ? 'Clique para fixar na hora indicada' : 'Clique para pôr o relógio a andar'">
+      <span class="track"></span>{{ clockMoving() ? 'Relógio em movimento' : 'Pausado (hora fixa)' }}
+    </button>
   </div>
 
+  <!-- ============================================================ Métricas -->
+  <h2>Balanço do nó</h2>
+  <section class="kpis six">
+    <div class="card kpi compact tone-pos"><div><span class="label">Produção</span><span class="kpi-value">{{ n.balance.productionKw | number: '1.0-2' }}<span class="unit">kW</span></span></div></div>
+    <div class="card kpi compact tone-neg"><div><span class="label">Consumo desejado</span><span class="kpi-value">{{ n.balance.consumptionKw | number: '1.0-2' }}<span class="unit">kW</span></span></div></div>
+    <div class="card kpi compact" [class.tone-pos]="n.balance.netKw > 0" [class.tone-neg]="n.balance.netKw < 0" [class.tone-blue]="n.balance.netKw === 0">
+      <div><span class="label">Balanço</span><span class="kpi-value">{{ signed(n.balance.netKw) }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi compact" [class.tone-neg]="n.balance.shedKw > 0" [class.tone-slate]="n.balance.shedKw <= 0">
+      <div><span class="label">Consumo cortado</span><span class="kpi-value">{{ n.balance.shedKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+    <div class="card kpi compact tone-amber">
+      <div style="width: 100%">
+        <span class="label">Bateria</span>
+        <span class="kpi-value">{{ n.balance.storage.storedKwh | number: '1.0-2' }} / {{ n.balance.storage.capacityKwh | number: '1.0-2' }}<span class="unit">kWh</span></span>
+        <div class="minibar"><div [style.width.%]="n.balance.storage.capacityKwh ? (n.balance.storage.storedKwh / n.balance.storage.capacityKwh) * 100 : 0"></div></div>
+      </div>
+    </div>
+    <div class="card kpi compact tone-cyan">
+      <div><span class="label">Carga / descarga máx.</span><span class="kpi-value">{{ n.balance.storage.maxChargeKw | number: '1.0-2' }} / {{ n.balance.storage.maxDischargeKw | number: '1.0-2' }}<span class="unit">kW</span></span></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ Plano em vigor -->
   <h2>Plano do Coordinator em vigor</h2>
-  <div class="panel">
+  <div class="card panel plan-banner">
     @if (n.plan.planVersion === 0) {
-      <p class="muted">Ainda não recebeu nenhum plano.</p>
+      <span class="muted">Ainda não recebeu nenhum plano.</span>
     } @else {
-      <p>
-        <strong>Plano v{{ n.plan.planVersion }}</strong> ·
-        bateria: {{ n.plan.batterySetpointKw > 0 ? 'a carregar ' + (n.plan.batterySetpointKw | number: '1.0-2') + ' kW' : n.plan.batterySetpointKw < 0 ? 'a descarregar ' + (-n.plan.batterySetpointKw | number: '1.0-2') + ' kW' : 'parada' }} ·
-        corte: {{ n.plan.shedKw | number: '1.0-2' }} kW
-      </p>
-      @for (i of n.plan.items; track i.allocationId) {
-        <span class="tag">{{ i.type }} {{ i.fromNodeId }} → {{ i.toNodeId }} · {{ i.powerKw | number: '1.0-2' }} kW</span>
-      } @empty {
-        <p class="muted">Sem alocações para este nó.</p>
-      }
+      <span class="pid">Plano v{{ n.plan.planVersion }}</span>
+      <span>bateria:
+        <span class="badge" [class.b-confirmed]="n.plan.batterySetpointKw > 0" [class.b-storage]="n.plan.batterySetpointKw < 0">
+          {{ batteryState(n.plan.batterySetpointKw) }}@if (n.plan.batterySetpointKw !== 0) { {{ (n.plan.batterySetpointKw < 0 ? -n.plan.batterySetpointKw : n.plan.batterySetpointKw) | number: '1.0-2' }} kW }
+        </span>
+      </span>
+      <span>corte: <span class="mono" [class.neg]="n.plan.shedKw > 0">{{ n.plan.shedKw | number: '1.0-2' }} kW</span></span>
+      <div class="items">
+        @for (i of n.plan.items; track i.allocationId) {
+          <span class="tag flow">{{ i.type }} {{ i.fromNodeId }} → {{ i.toNodeId }} · {{ i.powerKw | number: '1.0-2' }} kW</span>
+        } @empty {
+          <span class="muted">Sem alocações para este nó.</span>
+        }
+      </div>
     }
   </div>
 
+  <!-- ============================================================ Dispositivos -->
   <h2>Dispositivos</h2>
   <div class="scroll">
     <table>
       <thead>
-        <tr><th>Id</th><th>Nome</th><th>Tipo</th><th>Estado</th><th>Configuração</th><th>Efectivo (kW)</th><th>Acções</th></tr>
+        <tr><th>Id</th><th>Nome</th><th>Tipo</th><th>Estado</th><th>Configuração</th><th>Efectivo (kW)</th><th></th></tr>
       </thead>
       <tbody>
         @for (d of n.devices; track d.id) {
           <tr [class.muted]="d.state === 'INACTIVE'">
-            <td>{{ d.id }}</td>
+            <td class="num">{{ d.id }}</td>
             <td>{{ d.name }}</td>
-            <td>{{ typeLabel(d.type) }}</td>
-            <td><span class="badge" [class]="'badge b-' + d.state.toLowerCase()">{{ d.state }}</span></td>
-            <td class="small">{{ describe(d) }}</td>
-            <td>{{ effectiveKw(d.id) | number: '1.0-2' }}</td>
+            <td><span class="badge" [class]="'badge b-' + d.type.toLowerCase()">{{ typeLabel(d.type) }}</span></td>
+            <td><span class="badge" [class]="'badge b-' + d.state.toLowerCase()">{{ stateLabel(d.state) }}</span></td>
+            <td class="small mono">{{ describe(d) }}</td>
+            <td class="num">{{ effectiveKw(d.id) | number: '1.0-2' }}</td>
             <td class="actions">
               <button type="button" class="secondary" (click)="toggle(d)">{{ d.state === 'INACTIVE' ? 'Activar' : 'Desactivar' }}</button>
               <button type="button" class="secondary" (click)="edit(d)">Editar</button>
@@ -69,17 +112,18 @@
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="7">Este nó ainda não tem dispositivos.</td></tr>
+          <tr><td colspan="7" class="empty">Este nó ainda não tem dispositivos.</td></tr>
         }
       </tbody>
     </table>
   </div>
 }
 
+<!-- ============================================================ Formulário -->
 <h2>{{ editingId === null ? 'Adicionar dispositivo' : 'Editar dispositivo ' + editingId }}</h2>
-<div class="panel">
+<div class="card form-card">
   <div class="form">
-    <label>Nome <input type="text" [(ngModel)]="form.name" name="name" /></label>
+    <label>Nome <input type="text" [(ngModel)]="form.name" name="name" placeholder="ex.: Ar condicionado" /></label>
     <label>
       Tipo
       <select [(ngModel)]="form.type" name="type" [disabled]="editingId !== null">
@@ -92,7 +136,14 @@
     @switch (form.type) {
       @case ('CONSUMPTION') {
         <label>Potência (kW) <input type="number" step="0.01" [(ngModel)]="form.powerKw" name="powerKw" /></label>
-        <label>Prioridade (1 a 5) <input type="number" min="1" max="5" [(ngModel)]="form.priority" name="priority" /></label>
+        <label>
+          Prioridade (1 a 5)
+          <div class="segmented" role="group" aria-label="Prioridade">
+            @for (p of priorities; track p) {
+              <button type="button" [class.on]="form.priority === p" (click)="form.priority = p">{{ p }}</button>
+            }
+          </div>
+        </label>
         <label>Início da janela (h) <input type="number" min="0" max="24" placeholder="vazio = sempre" [(ngModel)]="form.usageStartHour" name="start" /></label>
         <label>Fim da janela (h) <input type="number" min="0" max="24" placeholder="vazio = sempre" [(ngModel)]="form.usageEndHour" name="end" /></label>
         <label>Ciclo de utilização (0 a 1) <input type="number" step="0.05" min="0" max="1" [(ngModel)]="form.dutyCycle" name="duty" /></label>
@@ -117,10 +168,10 @@
       }
     }
   </div>
-  <p>
-    <button type="button" (click)="submit()">{{ editingId === null ? 'Adicionar' : 'Guardar alterações' }}</button>
+  <div class="btn-row">
+    <button type="button" (click)="submit()">{{ editingId === null ? '+ Adicionar' : 'Guardar alterações' }}</button>
     @if (editingId !== null) {
       <button type="button" class="secondary" (click)="resetForm()">Cancelar</button>
     }
-  </p>
+  </div>
 </div>

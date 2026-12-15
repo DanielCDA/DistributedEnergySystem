@@ -48,6 +48,7 @@ function emptyForm(): DeviceForm {
   selector: 'app-node',
   imports: [FormsModule, DecimalPipe],
   templateUrl: './node.html',
+  styleUrl: './node.css',
 })
 export class NodePage {
   /** Vem da rota /nos/:nodeId (withComponentInputBinding). */
@@ -70,6 +71,21 @@ export class NodePage {
   protected form: DeviceForm = emptyForm();
   protected editingId: number | null = null;
   protected hour = 12;
+  protected readonly priorities = [1, 2, 3, 4, 5];
+
+  /**
+   * O nó não diz se o relógio está fixo: guarda-se a última escolha feita aqui e, sem ela,
+   * deduz-se da hora (um relógio em movimento tem horas fraccionárias).
+   */
+  private readonly clockChoice = signal<{ nodeId: string; moving: boolean } | null>(null);
+  protected readonly clockMoving = computed(() => {
+    const choice = this.clockChoice();
+    if (choice && choice.nodeId === this.nodeId()) {
+      return choice.moving;
+    }
+    const hour = this.node()?.data?.balance.simHour;
+    return hour != null && Math.abs(hour - Math.round(hour)) > 0.001;
+  });
 
   protected effectiveKw(deviceId: number): number {
     return this.node()?.data?.balance.devices.find((d) => d.id === deviceId)?.effectiveKw ?? 0;
@@ -86,6 +102,30 @@ export class NodePage {
       case 'STORAGE':
         return `${d.storedKwh}/${d.capacityKwh} kWh · reserva ${d.minReserveKwh} · carga ${d.chargeLimitKw} kW · descarga ${d.dischargeLimitKw} kW`;
     }
+  }
+
+  protected stateLabel(state: string): string {
+    switch (state) {
+      case 'ACTIVE':
+        return 'Activo';
+      case 'INACTIVE':
+        return 'Inactivo';
+      case 'SHED':
+        return 'Cortado';
+      case 'UNAVAILABLE':
+        return 'Indisponível';
+      default:
+        return state;
+    }
+  }
+
+  protected batteryState(setpointKw: number): string {
+    return setpointKw > 0 ? 'carregando' : setpointKw < 0 ? 'descarregando' : 'parada';
+  }
+
+  protected signed(kw: number): string {
+    const value = Math.round(kw * 100) / 100;
+    return (value > 0 ? '+' : '') + value.toLocaleString('pt-PT', { maximumFractionDigits: 2 });
   }
 
   protected typeLabel(type: string): string {
@@ -142,6 +182,7 @@ export class NodePage {
   }
 
   protected setHour(value: number): void {
+    this.clockChoice.set({ nodeId: this.nodeId(), moving: value < 0 });
     this.run(this.api.setSimHour(this.nodeId(), value), value < 0 ? 'Relógio simulado em movimento.' : `Hora simulada fixada nas ${value}h.`);
   }
 
