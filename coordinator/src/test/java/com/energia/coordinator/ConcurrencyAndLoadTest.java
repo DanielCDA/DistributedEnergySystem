@@ -144,14 +144,22 @@ class ConcurrencyAndLoadTest {
     private static void assertPlanIsConsistent(List<NodeInput> nodes, Map<String, Double> central, AllocationPlan plan) {
         Map<String, Double> given = new HashMap<>();
         Map<String, Double> received = new HashMap<>();
+        double pooled = 0;
+        double handedOut = 0;
         for (PlannedAllocation a : plan.allocations()) {
-            if (a.type() == AllocationType.TRANSFER) {
+            if (a.type() == AllocationType.SURPLUS_TO_COORDINATOR) {
                 given.merge(a.fromNodeId(), a.powerKw(), Double::sum);
+                pooled += a.powerKw();
+            }
+            if (a.type() == AllocationType.COORDINATOR_SUPPLY || a.type() == AllocationType.BATTERY_CHARGE) {
+                handedOut += a.powerKw();
             }
             if (a.type() != AllocationType.BATTERY_CHARGE) {
                 received.merge(a.toNodeId(), a.powerKw(), Double::sum);
             }
         }
+        // O Coordinator nunca entrega mais do que recebeu dos nos
+        assertTrue(handedOut <= pooled + 0.01, "o Coordinator entregou mais do que recebeu");
         for (NodeInput n : nodes) {
             if (n.netKw() > 0.001) {
                 // Dois nos nunca usam o mesmo excedente: ninguem cede mais do que tem

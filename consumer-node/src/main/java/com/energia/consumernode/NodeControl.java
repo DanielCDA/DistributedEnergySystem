@@ -13,7 +13,8 @@ import java.util.List;
 /**
  * O "painel de controlo" do no: guarda as ordens do Coordinator em vigor e valida as propostas novas.
  *
- * Uma proposta e aceite se o no a consegue cumprir com o estado que tem agora. Se for aceite, passa a
+ * Uma proposta e aceite se o no a consegue cumprir com o estado que tem agora (por exemplo, se tem mesmo
+ * o excedente que o Coordinator lhe pede para entregar). Se for aceite, passa a
  * valer: a bateria segue o novo ponto de operacao (setpoint) e o corte de consumo e aplicado.
  * Uma proposta com versao igual ou mais antiga que a em vigor e um duplicado ou chegou atrasada.
  */
@@ -53,6 +54,7 @@ public class NodeControl {
         double charge = sum(proposal.items(), AllocationType.BATTERY_CHARGE);
         double discharge = sum(proposal.items(), AllocationType.BATTERY_DISCHARGE);
         double shed = sum(proposal.items(), AllocationType.LOAD_SHEDDING);
+        double toCoordinator = sum(proposal.items(), AllocationType.SURPLUS_TO_COORDINATOR);
 
         NodeSnapshot snapshot = balanceService.snapshot();
         if (discharge > snapshot.storage().maxDischargeKw() + TOLERANCE_KW) {
@@ -62,6 +64,10 @@ public class NodeControl {
         if (charge > snapshot.storage().maxChargeKw() + TOLERANCE_KW) {
             return reject(proposal, "a bateria nao consegue carregar " + charge
                     + " kW (maximo " + snapshot.storage().maxChargeKw() + " kW)");
+        }
+        if (toCoordinator > Math.max(snapshot.netKw(), 0) + TOLERANCE_KW) {
+            return reject(proposal, "o Coordinator pede " + toCoordinator
+                    + " kW de excedente, mas o no so tem " + Math.max(snapshot.netKw(), 0) + " kW");
         }
         if (shed > snapshot.consumptionKw() + TOLERANCE_KW) {
             return reject(proposal, "nao ha " + shed + " kW de consumo para cortar");

@@ -91,10 +91,10 @@ Esperar ~30 s e `.\scripts\exemplo-enunciado.ps1`.
 
 Abrir http://localhost:4200 (seccoes Plano de alocacao e Historico) ou `Plano`.
 
-**Esperado** (o `node-d` e critico, prioridade 5, serve-se primeiro; os doadores por maior excedente):
-`TRANSFER node-a -> node-d 3 kW`, `TRANSFER node-a -> node-b 2 kW`, `TRANSFER node-c -> node-b 1 kW`.
+**Esperado** (todos os excedentes vao para o Coordinator; ele serve primeiro o `node-d`, critico, prioridade 5):
+`SURPLUS_TO_COORDINATOR node-a -> coordinator 5 kW` e `node-c -> coordinator 4 kW` (a reserva do Coordinator fica com 9 kW), depois `COORDINATOR_SUPPLY coordinator -> node-d 3 kW` e `coordinator -> node-b 3 kW`. Sobram 3 kW na reserva do Coordinator, que carregam baterias se existirem.
 O plano passa de `PROPOSED` a `CONFIRMED` quando os 4 nos confirmam; no registo: `PLAN_PROPOSED` e `PLAN_CONFIRMED`. Em `energy.allocation` ver as propostas e as confirmacoes.
-**Dizer:** nenhuma alocacao usa o mesmo excedente porque ha um unico decisor e cada doador e decrementado.
+**Dizer:** os nos nunca trocam energia entre si: entregam o excedente ao Coordinator, e e ele que decide quem recebe. A reserva do Coordinator so e distribuida uma vez porque ha um unico decisor (`synchronized`), e cada no confirma que tem mesmo o excedente que lhe pedem.
 
 ## Demo 8. Pedido a central
 

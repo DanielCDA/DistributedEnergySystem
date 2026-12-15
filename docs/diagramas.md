@@ -176,7 +176,8 @@ classDiagram
     }
     class AllocationType {
         <<enumeration>>
-        TRANSFER
+        SURPLUS_TO_COORDINATOR
+        COORDINATOR_SUPPLY
         CENTRAL_SUPPLY
         BATTERY_DISCHARGE
         BATTERY_CHARGE
@@ -267,7 +268,7 @@ sequenceDiagram
     participant P as Central
     participant N as Consumer Node
 
-    C->>C: policy.plan, sobra defice depois de transferencias e baterias
+    C->>C: policy.plan, sobra defice depois da reserva do Coordinator e das baterias
     C->>K: energy.central (CENTRAL_REQUEST, requestId com no, tick e valor)
     K->>P: pedido
     P->>P: aplica limite de fornecimento e reserva minima

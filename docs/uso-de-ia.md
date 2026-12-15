@@ -23,7 +23,10 @@ Ferramenta usada: Claude (Anthropic).
 
 ## Como usei a IA (em frases tuas)
 
-[Descreve, por exemplo: "pedi uma analise do codigo, copiei as correccoes e testei", ou "pedi o esqueleto e escrevi a logica de alocacao". Diz a verdade: o docente pergunta.]
+ Pedi uma analise do codigo, copiei as correccoes e testei. Também foi util na construção 
+ do plano de execução do projecto construindo um esqueleto e escrevi a logica de alocacao.
+ Sem esquecer que embroa modifiquei alguns dizeres nos docs a ia foi util a gerar esses 
+ sdocumentos minimizando o tempo.
 
 ## Verificacao
 

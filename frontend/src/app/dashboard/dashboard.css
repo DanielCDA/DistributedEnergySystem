@@ -12,6 +12,11 @@
 .link { stroke: var(--line-hover); stroke-width: 1.5; fill: none; }
 .link.active { stroke: var(--cyan); stroke-width: 2.5; stroke-dasharray: 8 6; animation: flow 0.9s linear infinite; filter: drop-shadow(0 0 4px rgba(6, 182, 212, 0.7)); }
 .link.down { stroke-dasharray: 2 6; opacity: 0.4; }
+.flow { stroke-width: 2.5; stroke-dasharray: 8 6; animation: flow 0.9s linear infinite; }
+.flow.give { stroke: var(--pos); filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.7)); }
+.flow.get { stroke: var(--cyan); filter: drop-shadow(0 0 4px rgba(6, 182, 212, 0.7)); }
+.central-box { fill: #0b1622; stroke: var(--amber); stroke-width: 1.5; }
+.t-pool { fill: var(--pos); font: 600 13px var(--font-mono); }
 .transfer { fill: none; stroke: var(--pos); stroke-width: 2.5; stroke-dasharray: 10 7; animation: flow 0.9s linear infinite; filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.7)); }
 @keyframes flow { to { stroke-dashoffset: -28; } }
 

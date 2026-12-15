@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Regra por omissao. Para cada no com defice, por ordem de prioridade do no:
- *   1. excedentes de outros nos;
- *   2. bateria do proprio no (acima da reserva minima, dentro do limite de descarga);
- *   3. energia que a central aceitou fornecer;
- *   4. o que ainda faltar e energia nao satisfeita (o no corta consumo de menor prioridade).
- * Com o excedente que sobrar, os nos carregam as suas baterias.
+ * Regra por omissao. Toda a energia partilhada passa pelo Coordinator:
+ *   1. cada no com excedente entrega-o ao Coordinator (SURPLUS_TO_COORDINATOR): forma-se a reserva do Coordinator;
+ *   2. o Coordinator decide quem recebe: os nos com defice, por ordem de prioridade do no (COORDINATOR_SUPPLY);
+ *   3. o que faltar sai da bateria do proprio no (acima da reserva minima, dentro do limite de descarga);
+ *   4. depois da energia que a central aceitou fornecer (CENTRAL_SUPPLY);
+ *   5. o que ainda faltar e energia nao satisfeita (o no corta consumo de menor prioridade).
+ * O que sobrar na reserva do Coordinator carrega baterias (BATTERY_CHARGE), por prioridade do no.
+ * O que ainda sobrar depois disso fica sem destino (nao ha onde a guardar).
  *
  * E uma funcao pura: so usa os argumentos, nao le nem escreve nada. Por isso e facil de testar.
  */
@@ -22,6 +24,9 @@ import java.util.Map;
 public class DefaultAllocationPolicy implements AllocationPolicy {
 
     private static final double MIN_KW = 0.001;
+
+    /** Identificador do Coordinator como origem ou destino de uma alocacao. */
+    public static final String COORDINATOR = "coordinator";
 
     @Override
     public AllocationPlan plan(List<NodeInput> nodes, Map<String, Double> centralGrantKw) {
@@ -40,8 +45,7 @@ public class DefaultAllocationPolicy implements AllocationPolicy {
             }
         }
 
-        // 2. Ordens: deficits por prioridade do no (maior primeiro), depois maior defice, depois id.
-        //    Doadores: maior excedente primeiro, depois id.
+        // 2. Ordem dos nos com defice: prioridade do no (maior primeiro), depois maior defice, depois id.
         List<NodeInput> receivers = nodes.stream()
                 .filter(n -> deficitLeft.containsKey(n.nodeId()))
                 .sorted((a, b) -> {
@@ -57,31 +61,28 @@ public class DefaultAllocationPolicy implements AllocationPolicy {
                 })
                 .toList();
 
-        List<NodeInput> donors = nodes.stream()
-                .filter(n -> surplusLeft.containsKey(n.nodeId()))
-                .sorted((a, b) -> {
-                    int bySurplus = Double.compare(surplusLeft.get(b.nodeId()), surplusLeft.get(a.nodeId()));
-                    if (bySurplus != 0) {
-                        return bySurplus;
-                    }
-                    return a.nodeId().compareTo(b.nodeId());
-                })
-                .toList();
-
-        // 3. Transferencias entre nos
-        for (NodeInput receiver : receivers) {
-            for (NodeInput donor : donors) {
-                double need = deficitLeft.get(receiver.nodeId());
-                double available = surplusLeft.get(donor.nodeId());
-                double kw = Math.min(need, available);
-                if (kw < MIN_KW) {
-                    continue;
-                }
-                allocations.add(new PlannedAllocation(AllocationType.TRANSFER,
-                        donor.nodeId(), receiver.nodeId(), Sim.round3(kw)));
-                deficitLeft.put(receiver.nodeId(), need - kw);
-                surplusLeft.put(donor.nodeId(), available - kw);
+        // 3. Cada no com excedente entrega-o ao Coordinator: e a reserva que o Coordinator vai distribuir
+        double pool = 0;
+        for (NodeInput n : nodes) {
+            double surplus = surplusLeft.getOrDefault(n.nodeId(), 0.0);
+            if (surplus >= MIN_KW) {
+                allocations.add(new PlannedAllocation(AllocationType.SURPLUS_TO_COORDINATOR,
+                        n.nodeId(), COORDINATOR, Sim.round3(surplus)));
+                pool += surplus;
             }
+        }
+
+        // 3b. O Coordinator decide quem recebe: nos com defice, por ordem de prioridade
+        for (NodeInput receiver : receivers) {
+            double need = deficitLeft.get(receiver.nodeId());
+            double kw = Math.min(need, pool);
+            if (kw < MIN_KW) {
+                continue;
+            }
+            allocations.add(new PlannedAllocation(AllocationType.COORDINATOR_SUPPLY,
+                    COORDINATOR, receiver.nodeId(), Sim.round3(kw)));
+            deficitLeft.put(receiver.nodeId(), need - kw);
+            pool -= kw;
         }
 
         // 4. Bateria do proprio no
@@ -124,16 +125,25 @@ public class DefaultAllocationPolicy implements AllocationPolicy {
             }
         }
 
-        // 8. Excedente que sobrou carrega a bateria do proprio no
-        for (NodeInput n : donors) {
-            double left = surplusLeft.get(n.nodeId());
-            double kw = Math.min(left, n.maxChargeKw());
-            if (kw >= MIN_KW) {
-                allocations.add(new PlannedAllocation(AllocationType.BATTERY_CHARGE,
-                        n.nodeId(), n.nodeId(), Sim.round3(kw)));
+        // 8. O que sobrou na reserva do Coordinator carrega baterias, por prioridade do no.
+        //    So sobra energia se todos os defices ficaram cobertos, por isso nenhum no esta a descarregar.
+        List<NodeInput> chargers = nodes.stream()
+                .filter(n -> n.maxChargeKw() >= MIN_KW)
+                .sorted((a, b) -> {
+                    int byPriority = Integer.compare(b.priority(), a.priority());
+                    return byPriority != 0 ? byPriority : a.nodeId().compareTo(b.nodeId());
+                })
+                .toList();
+        for (NodeInput n : chargers) {
+            double kw = Math.min(pool, n.maxChargeKw());
+            if (kw < MIN_KW) {
+                break;
             }
+            allocations.add(new PlannedAllocation(AllocationType.BATTERY_CHARGE,
+                    COORDINATOR, n.nodeId(), Sim.round3(kw)));
+            pool -= kw;
         }
 
         return new AllocationPlan(allocations, residual, unmet);
     }
-}
+}

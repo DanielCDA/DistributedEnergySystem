@@ -40,9 +40,11 @@ class DefaultAllocationPolicyTest {
                 node("escola", 3, 4),
                 node("centro", 5, -3)), Map.of());
 
-        assertEquals(6.0, total(plan, AllocationType.TRANSFER), 0.001);
-        assertEquals(3.0, receivedBy(plan, AllocationType.TRANSFER, "centro"), 0.001);
-        assertEquals(3.0, receivedBy(plan, AllocationType.TRANSFER, "b"), 0.001);
+        // Os excedentes (5 + 4 = 9 kW) vao todos para o Coordinator, que entrega 6 kW aos defices
+        assertEquals(9.0, total(plan, AllocationType.SURPLUS_TO_COORDINATOR), 0.001);
+        assertEquals(6.0, total(plan, AllocationType.COORDINATOR_SUPPLY), 0.001);
+        assertEquals(3.0, receivedBy(plan, AllocationType.COORDINATOR_SUPPLY, "centro"), 0.001);
+        assertEquals(3.0, receivedBy(plan, AllocationType.COORDINATOR_SUPPLY, "b"), 0.001);
         assertTrue(plan.residualKw().isEmpty());
         assertTrue(plan.unmetKw().isEmpty());
         assertEquals(0.0, total(plan, AllocationType.LOAD_SHEDDING), 0.001);
@@ -56,8 +58,8 @@ class DefaultAllocationPolicyTest {
                 node("alta", 5, -4),
                 node("baixa", 2, -4)), Map.of());
 
-        assertEquals(4.0, receivedBy(plan, AllocationType.TRANSFER, "alta"), 0.001);
-        assertEquals(1.0, receivedBy(plan, AllocationType.TRANSFER, "baixa"), 0.001);
+        assertEquals(4.0, receivedBy(plan, AllocationType.COORDINATOR_SUPPLY, "alta"), 0.001);
+        assertEquals(1.0, receivedBy(plan, AllocationType.COORDINATOR_SUPPLY, "baixa"), 0.001);
         assertEquals(3.0, plan.unmetKw().get("baixa"), 0.001);
         assertTrue(!plan.unmetKw().containsKey("alta"));
         assertEquals(3.0, receivedBy(plan, AllocationType.LOAD_SHEDDING, "baixa"), 0.001);
@@ -94,6 +96,31 @@ class DefaultAllocationPolicyTest {
     }
 
     @Test
+    void todoOExcedenteVaiParaOCoordinatorMesmoSemDefices() {
+        AllocationPlan plan = policy.plan(List.of(
+                node("a", 3, 2),
+                node("b", 3, 1.5)), Map.of());
+
+        assertEquals(2.0, plan.allocations().stream()
+                .filter(a -> a.type() == AllocationType.SURPLUS_TO_COORDINATOR && a.fromNodeId().equals("a")
+                        && a.toNodeId().equals(DefaultAllocationPolicy.COORDINATOR))
+                .mapToDouble(PlannedAllocation::powerKw).sum(), 0.001);
+        assertEquals(3.5, total(plan, AllocationType.SURPLUS_TO_COORDINATOR), 0.001);
+        assertEquals(0.0, total(plan, AllocationType.COORDINATOR_SUPPLY), 0.001);
+    }
+
+    @Test
+    void sobraDoCoordinatorCarregaBateriaDeOutroNo() {
+        // "solar" tem excedente e nao tem bateria; "casa" esta equilibrada e tem bateria
+        AllocationPlan plan = policy.plan(List.of(
+                new NodeInput("solar", 3, 4, 0, 0),
+                new NodeInput("casa", 3, 0, 1.5, 0)), Map.of());
+
+        assertEquals(4.0, total(plan, AllocationType.SURPLUS_TO_COORDINATOR), 0.001);
+        assertEquals(1.5, receivedBy(plan, AllocationType.BATTERY_CHARGE, "casa"), 0.001);
+    }
+
+    @Test
     void redeEquilibradaNaoGeraAlocacoes() {
         AllocationPlan plan = policy.plan(List.of(
                 node("a", 3, 0),
@@ -103,4 +130,4 @@ class DefaultAllocationPolicyTest {
         assertTrue(plan.residualKw().isEmpty());
         assertTrue(plan.unmetKw().isEmpty());
     }
-}
+}

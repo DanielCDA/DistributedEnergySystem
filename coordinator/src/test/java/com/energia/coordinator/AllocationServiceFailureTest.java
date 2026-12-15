@@ -73,21 +73,25 @@ class AllocationServiceFailureTest {
         service.evaluate();
         verify(publisher, times(3)).publish(eq(Topics.ALLOCATION), anyString(),
                 eq(EventTypes.ALLOCATION_PROPOSED), anyMap(), isNull());
-        // O primeiro plano usa o excedente maior: a -> b
+        // O excedente de a vai para o Coordinator, que o entrega a b
         assertTrue(service.view().allocations().stream().anyMatch(p ->
-                p.type() == AllocationType.TRANSFER && p.fromNodeId().equals("a") && p.toNodeId().equals("b")));
+                p.type() == AllocationType.SURPLUS_TO_COORDINATOR && p.fromNodeId().equals("a")));
+        assertTrue(service.view().allocations().stream().anyMatch(p ->
+                p.type() == AllocationType.COORDINATOR_SUPPLY && p.toNodeId().equals("b")));
 
         clearInvocations(publisher);
         service.onNodeUnavailable("a");
         service.evaluate();
 
-        // Plano novo so para b e c, e a ajuda a b vem agora de c
+        // Plano novo so para b e c: o excedente vem agora so de c
         verify(publisher, times(2)).publish(eq(Topics.ALLOCATION), anyString(),
                 eq(EventTypes.ALLOCATION_PROPOSED), anyMap(), isNull());
         verify(publisher, never()).publish(eq(Topics.ALLOCATION), eq("a"), any(), any(), any());
         assertEquals(List.of("b", "c"), service.view().participants());
         assertTrue(service.view().allocations().stream().anyMatch(p ->
-                p.type() == AllocationType.TRANSFER && p.fromNodeId().equals("c") && p.toNodeId().equals("b")));
+                p.type() == AllocationType.SURPLUS_TO_COORDINATOR && p.fromNodeId().equals("c")));
+        assertTrue(service.view().allocations().stream().anyMatch(p ->
+                p.type() == AllocationType.COORDINATOR_SUPPLY && p.toNodeId().equals("b")));
         assertTrue(service.view().allocations().stream().noneMatch(p ->
                 p.fromNodeId().equals("a") || p.toNodeId().equals("a")));
     }

@@ -72,7 +72,7 @@ dispositivos cortados), `shedKw`, `netKw` (= producao - consumo desejado), `stor
 | `ENERGY_ALLOCATION_PROPOSED` | Coordinator | `planVersion`, `nodeId` (destinatario), `items[]` com `allocationId`, `type`, `fromNodeId`, `toNodeId`, `powerKw` |
 | `ENERGY_ALLOCATION_CONFIRMED` | No | `planVersion`, `nodeId`, `accepted` (true ou false), `reason`; `correlationId` = `planVersion` |
 
-Tipos de alocacao: `TRANSFER` (de outro no), `BATTERY_DISCHARGE`, `BATTERY_CHARGE`, `CENTRAL_SUPPLY`, `LOAD_SHEDDING`.
+Tipos de alocacao: `SURPLUS_TO_COORDINATOR` (o no entrega o excedente ao Coordinator: `from` = no, `to` = `coordinator`), `COORDINATOR_SUPPLY` (o Coordinator entrega energia a um no com defice: `from` = `coordinator`), `BATTERY_DISCHARGE`, `BATTERY_CHARGE` (o Coordinator manda carregar com a sobra da sua reserva: `from` = `coordinator`), `CENTRAL_SUPPLY`, `LOAD_SHEDDING`. `TRANSFER` (no para no) ficou so para ler historico antigo e ja nao e gerado.
 Uma recusa (`accepted=false`) e uma extensao ao enunciado: o no recusa se a bateria nao consegue o que lhe pedem.
 
 ### energy.health
