@@ -4,6 +4,10 @@
   <p class="alert err">Coordinator indisponível: {{ error }}</p>
 }
 
+@if (message(); as m) {
+  <p class="alert" [class.ok]="m.ok" [class.err]="!m.ok">{{ m.text }}</p>
+}
+
 @if (network()?.data; as net) {
   <section class="cards">
     <div class="card"><span>Excedente total</span><strong class="pos">{{ net.totalSurplusKw | number: '1.0-2' }} kW</strong></div>
@@ -21,7 +25,7 @@
       <thead>
         <tr>
           <th>Nó</th><th>Estado</th><th>Prioridade</th><th>Produção (kW)</th><th>Consumo (kW)</th>
-          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th>
+          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th><th>Acções</th>
         </tr>
       </thead>
       <tbody>
@@ -36,9 +40,28 @@
             <td>{{ n.classification === 'SURPLUS' ? 'Excedente' : n.classification === 'DEFICIT' ? 'Défice' : 'Equilibrado' }}</td>
             <td>{{ n.storedKwh | number: '1.0-2' }} / {{ n.capacityKwh | number: '1.0-2' }}</td>
             <td>{{ n.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</td>
+            <td class="actions"><button class="danger" (click)="removeNode(n.nodeId)">Eliminar</button></td>
           </tr>
         } @empty {
-          <tr><td colspan="9">Ainda não há nós registados.</td></tr>
+          <tr><td colspan="10">Ainda não há nós registados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (removedNodes()?.data?.length) {
+  <h2>Nós eliminados</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Nó</th><th>Eliminado em</th><th>Acções</th></tr></thead>
+      <tbody>
+        @for (r of removedNodes()?.data; track r.nodeId) {
+          <tr>
+            <td>{{ r.nodeId }}</td>
+            <td class="small">{{ r.removedAtMillis | date: 'dd/MM HH:mm:ss' }}</td>
+            <td class="actions"><button class="secondary" (click)="readmitNode(r.nodeId)">Readmitir</button></td>
+          </tr>
         }
       </tbody>
     </table>

@@ -47,6 +47,18 @@ class TelemetryProcessorTest {
     }
 
     @Test
+    void telemetriaDeNoEliminadoEIgnorada() {
+        f.state.remove("node-a");
+
+        f.processor.process(SampleData.telemetry("node-a", 100, SampleData.snapshot("node-a", 3, 8, 3)));
+
+        assertEquals(1L, f.processor.metrics().get("removedIgnored"));
+        assertEquals(0L, f.processor.metrics().get("processed"));
+        assertEquals(null, f.state.get("node-a"));
+        verify(f.publisher, never()).publish(anyString(), anyString(), anyString(), anyMap(), isNull());
+    }
+
+    @Test
     void atrasadoEDescartadoEOEstadoNaoMuda() {
         f.processor.process(SampleData.telemetry("node-a", 100, SampleData.snapshot("node-a", 3, 8, 3)));
         // evento novo (eventId diferente) mas com sequence mais antiga: chegou atrasado

@@ -18,6 +18,7 @@ public final class EventTypes {
     public static final String NODE_STATE = "ENERGY_NODE_STATE";
     public static final String NODE_HEARTBEAT = "ENERGY_NODE_HEARTBEAT";
     public static final String NODE_RECOVERED = "ENERGY_NODE_RECOVERED";
+    public static final String NODE_REMOVED = "ENERGY_NODE_REMOVED";
     public static final String CENTRAL_REQUEST = "ENERGY_CENTRAL_REQUEST";
     public static final String CENTRAL_RESPONSE = "ENERGY_CENTRAL_RESPONSE";
 

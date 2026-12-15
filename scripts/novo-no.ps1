@@ -4,13 +4,16 @@
 # -Port e so a porta no computador. O no aparece sozinho no menu da interface em http://localhost:4200.
 #
 # Uso:  .\scripts\novo-no.ps1 -NodeId node-d -Port 8104 [-Priority 3]
-# Para o remover:  docker rm -f node-d
+# Para o remover:  .\scripts\remover-no.ps1 -NodeId node-d
 
 param(
     [Parameter(Mandatory = $true)][string]$NodeId,
     [Parameter(Mandatory = $true)][int]$Port,
     [int]$Priority = 3
 )
+
+# O DNS do Docker nao distingue maiusculas: node-D e node-d seriam o mesmo destino para o nginx
+$NodeId = $NodeId.ToLower()
 
 docker image inspect energia/consumer-node:latest *> $null
 if ($LASTEXITCODE -ne 0) {
@@ -27,5 +30,11 @@ docker run -d --name $NodeId --restart unless-stopped `
     energia/consumer-node:latest
 
 if ($LASTEXITCODE -eq 0) {
+    # Se ja existiu um no com este nome e foi eliminado, o Coordinator volta a aceita-lo
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://localhost:8200/api/nodes/$NodeId/readmit" | Out-Null
+    } catch {
+        Write-Host "Aviso: nao foi possivel contactar o Coordinator para readmitir $NodeId (esta a correr?)."
+    }
     Write-Host "No $NodeId a arrancar em http://localhost:$Port (API) - aparece na interface (http://localhost:4200) em poucos segundos."
 }

@@ -1,0 +1,641 @@
+diff --git a/common/src/main/java/com/energia/common/EventTypes.java b/common/src/main/java/com/energia/common/EventTypes.java
+index 4bdc9b1..cd2a511 100644
+--- a/common/src/main/java/com/energia/common/EventTypes.java
++++ b/common/src/main/java/com/energia/common/EventTypes.java
+@@ -18,6 +18,7 @@ public final class EventTypes {
+     public static final String NODE_STATE = "ENERGY_NODE_STATE";
+     public static final String NODE_HEARTBEAT = "ENERGY_NODE_HEARTBEAT";
+     public static final String NODE_RECOVERED = "ENERGY_NODE_RECOVERED";
++    public static final String NODE_REMOVED = "ENERGY_NODE_REMOVED";
+     public static final String CENTRAL_REQUEST = "ENERGY_CENTRAL_REQUEST";
+     public static final String CENTRAL_RESPONSE = "ENERGY_CENTRAL_RESPONSE";
+ 
+diff --git a/coordinator/src/main/java/com/energia/coordinator/GlobalState.java b/coordinator/src/main/java/com/energia/coordinator/GlobalState.java
+index db951e0..aaf30b2 100644
+--- a/coordinator/src/main/java/com/energia/coordinator/GlobalState.java
++++ b/coordinator/src/main/java/com/energia/coordinator/GlobalState.java
+@@ -3,6 +3,7 @@ package com.energia.coordinator;
+ import com.energia.common.NodeSnapshot;
+ import org.springframework.stereotype.Component;
+ import java.util.Collection;
++import java.util.Set;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ConcurrentMap;
+ 
+@@ -13,16 +14,30 @@ import java.util.concurrent.ConcurrentMap;
+ @Component
+ public class GlobalState {
+ 
+-    /** NEW_NODE: no visto pela primeira vez. RECOVERED: no que estava UNAVAILABLE e voltou. STALE: evento atrasado. */
+-    public enum Result { NEW_NODE, UPDATED, RECOVERED, STALE }
++    /**
++     * NEW_NODE: no visto pela primeira vez. RECOVERED: no que estava UNAVAILABLE e voltou.
++     * STALE: evento atrasado. REMOVED: o no foi eliminado da rede e os seus eventos sao ignorados.
++     */
++    public enum Result { NEW_NODE, UPDATED, RECOVERED, STALE, REMOVED }
+ 
+     private final ConcurrentMap<String, NodeView> nodes = new ConcurrentHashMap<>();
+ 
++    /** Nos eliminados: enquanto estiverem aqui, nada do que enviam volta a coloca-los na rede. */
++    private final Set<String> removed = ConcurrentHashMap.newKeySet();
++
+     /** Aplica uma fotografia de um no, a menos que seja atrasada (sequence menor ou igual a ultima). */
+     public Result apply(String nodeId, long sequence, NodeSnapshot snapshot) {
++        if (removed.contains(nodeId)) {
++            return Result.REMOVED;
++        }
+         boolean isNew = !nodes.containsKey(nodeId);
+         NodeView view = nodes.computeIfAbsent(nodeId, NodeView::new);
+         synchronized (view) {
++            // Volta a verificar dentro do bloqueio: o no pode ter sido eliminado entretanto
++            if (removed.contains(nodeId)) {
++                nodes.remove(nodeId, view);
++                return Result.REMOVED;
++            }
+             if (sequence <= view.getLastSequence()) {
+                 return Result.STALE;
+             }
+@@ -50,6 +65,29 @@ public class GlobalState {
+         }
+     }
+ 
++    /**
++     * Elimina um no: entra primeiro na lista de eliminados (para nenhum evento concorrente o recriar)
++     * e so depois sai do mapa.
++     */
++    public void remove(String nodeId) {
++        removed.add(nodeId);
++        NodeView view = nodes.get(nodeId);
++        if (view != null) {
++            synchronized (view) {
++                nodes.remove(nodeId, view);
++            }
++        }
++    }
++
++    /** Volta a aceitar um no eliminado (por exemplo, quando se cria de novo um no com o mesmo nome). */
++    public void readmit(String nodeId) {
++        removed.remove(nodeId);
++    }
++
++    public boolean isRemoved(String nodeId) {
++        return removed.contains(nodeId);
++    }
++
+     public Collection<NodeView> all() {
+         return nodes.values();
+     }
+diff --git a/coordinator/src/main/java/com/energia/coordinator/NodeController.java b/coordinator/src/main/java/com/energia/coordinator/NodeController.java
+new file mode 100644
+index 0000000..b480fce
+--- /dev/null
++++ b/coordinator/src/main/java/com/energia/coordinator/NodeController.java
+@@ -0,0 +1,39 @@
++package com.energia.coordinator;
++
++import org.springframework.web.bind.annotation.DeleteMapping;
++import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.PostMapping;
++import org.springframework.web.bind.annotation.RequestMapping;
++import org.springframework.web.bind.annotation.RestController;
++import java.util.List;
++import java.util.Map;
++
++/** Gestao dos nos da rede: eliminar, readmitir e listar os eliminados. */
++@RestController
++@RequestMapping("/api/nodes")
++public class NodeController {
++
++    private final NodeRemovalService removal;
++
++    public NodeController(NodeRemovalService removal) {
++        this.removal = removal;
++    }
++
++    @DeleteMapping("/{nodeId}")
++    public Map<String, Object> remove(@PathVariable String nodeId) {
++        int cancelled = removal.remove(nodeId);
++        return Map.of("nodeId", nodeId, "removed", true, "cancelledAllocations", cancelled);
++    }
++
++    @PostMapping("/{nodeId}/readmit")
++    public Map<String, Object> readmit(@PathVariable String nodeId) {
++        boolean wasRemoved = removal.readmit(nodeId);
++        return Map.of("nodeId", nodeId, "readmitted", wasRemoved);
++    }
++
++    @GetMapping("/removed")
++    public List<RemovedNode> removed() {
++        return removal.list();
++    }
++}
+diff --git a/coordinator/src/main/java/com/energia/coordinator/NodeRemovalService.java b/coordinator/src/main/java/com/energia/coordinator/NodeRemovalService.java
+new file mode 100644
+index 0000000..17fc83f
+--- /dev/null
++++ b/coordinator/src/main/java/com/energia/coordinator/NodeRemovalService.java
+@@ -0,0 +1,68 @@
++package com.energia.coordinator;
++
++import com.energia.common.EventTypes;
++import com.energia.common.Topics;
++import org.springframework.stereotype.Service;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * Eliminar e readmitir nos.
++ *
++ * Eliminar um no e diferente de ele ficar UNAVAILABLE:
++ *  - UNAVAILABLE: o no parou de dar sinais; se voltar a enviar telemetria, recupera sozinho (demo 10);
++ *  - eliminado: o no sai da rede de vez. Mesmo que o contentor continue a correr, a sua telemetria
++ *    e os seus heartbeats sao ignorados, e ele nao volta a aparecer, nem depois de reiniciar o Coordinator.
++ * So volta com um pedido explicito de readmissao (o script novo-no faz esse pedido).
++ */
++@Service
++public class NodeRemovalService {
++
++    private final GlobalState state;
++    private final RemovedNodeRepository repository;
++    private final AllocationService allocationService;
++    private final CoordinatorPublisher publisher;
++    private final OperationLogService operations;
++
++    public NodeRemovalService(GlobalState state, RemovedNodeRepository repository,
++                              AllocationService allocationService, CoordinatorPublisher publisher,
++                              OperationLogService operations) {
++        this.state = state;
++        this.repository = repository;
++        this.allocationService = allocationService;
++        this.publisher = publisher;
++        this.operations = operations;
++        // Carrega os eliminados antes de os consumidores Kafka arrancarem
++        repository.findAll().forEach(node -> state.remove(node.getNodeId()));
++    }
++
++    /** @return quantas alocacoes foram canceladas */
++    public int remove(String nodeId) {
++        repository.save(new RemovedNode(nodeId, System.currentTimeMillis()));
++        state.remove(nodeId);
++        // Mesmo tratamento de uma falha: cancela as alocacoes do no e forca um plano novo sem ele
++        int cancelled = allocationService.onNodeUnavailable(nodeId);
++        publisher.publish(Topics.HEALTH, nodeId, EventTypes.NODE_REMOVED, Map.of("nodeId", nodeId), null);
++        operations.log("NODE_REMOVED", nodeId,
++                "no eliminado da rede; " + cancelled + " alocacoes canceladas; os seus eventos passam a ser ignorados");
++        return cancelled;
++    }
++
++    /** O no volta a ser aceite e aparece de novo com a proxima telemetria que enviar. */
++    public boolean readmit(String nodeId) {
++        boolean wasRemoved = state.isRemoved(nodeId);
++        repository.deleteById(nodeId);
++        state.readmit(nodeId);
++        if (wasRemoved) {
++            operations.log("NODE_READMITTED", nodeId, "no readmitido; volta a rede com a proxima telemetria");
++        }
++        return wasRemoved;
++    }
++
++    public List<RemovedNode> list() {
++        return repository.findAll().stream()
++                .sorted(Comparator.comparing(RemovedNode::getNodeId))
++                .toList();
++    }
++}
+diff --git a/coordinator/src/main/java/com/energia/coordinator/RemovedNode.java b/coordinator/src/main/java/com/energia/coordinator/RemovedNode.java
+new file mode 100644
+index 0000000..95f0da9
+--- /dev/null
++++ b/coordinator/src/main/java/com/energia/coordinator/RemovedNode.java
+@@ -0,0 +1,22 @@
++package com.energia.coordinator;
++
++import jakarta.persistence.Entity;
++import jakarta.persistence.Id;
++import lombok.AllArgsConstructor;
++import lombok.Getter;
++import lombok.NoArgsConstructor;
++import lombok.Setter;
++
++/** No eliminado da rede. Fica guardado na base de dados, por isso continua eliminado depois de um reinicio. */
++@Entity
++@Getter
++@Setter
++@NoArgsConstructor
++@AllArgsConstructor
++public class RemovedNode {
++
++    @Id
++    private String nodeId;
++
++    private long removedAtMillis;
++}
+diff --git a/coordinator/src/main/java/com/energia/coordinator/RemovedNodeRepository.java b/coordinator/src/main/java/com/energia/coordinator/RemovedNodeRepository.java
+new file mode 100644
+index 0000000..a849ff4
+--- /dev/null
++++ b/coordinator/src/main/java/com/energia/coordinator/RemovedNodeRepository.java
+@@ -0,0 +1,6 @@
++package com.energia.coordinator;
++
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface RemovedNodeRepository extends JpaRepository<RemovedNode, String> {
++}
+diff --git a/coordinator/src/main/java/com/energia/coordinator/TelemetryProcessor.java b/coordinator/src/main/java/com/energia/coordinator/TelemetryProcessor.java
+index 13ef46d..0b59d7a 100644
+--- a/coordinator/src/main/java/com/energia/coordinator/TelemetryProcessor.java
++++ b/coordinator/src/main/java/com/energia/coordinator/TelemetryProcessor.java
+@@ -34,6 +34,7 @@ public class TelemetryProcessor {
+     private final AtomicLong processed = new AtomicLong();
+     private final AtomicLong duplicates = new AtomicLong();
+     private final AtomicLong stale = new AtomicLong();
++    private final AtomicLong removedIgnored = new AtomicLong();
+ 
+     public TelemetryProcessor(DeduplicationService deduplication, GlobalState state,
+                               OperationLogService operations, CoordinatorPublisher publisher) {
+@@ -57,6 +58,13 @@ public class TelemetryProcessor {
+         NodeSnapshot snapshot = Json.convert(event.payload(), NodeSnapshot.class);
+         GlobalState.Result result = state.apply(event.nodeId(), event.sequence(), snapshot);
+ 
++        if (result == GlobalState.Result.REMOVED) {
++            // No eliminado: o evento e ignorado (sem registo, para nao encher o log a cada 5 s)
++            removedIgnored.incrementAndGet();
++            deduplication.markProcessed(event.eventId());
++            return;
++        }
++
+         if (result == GlobalState.Result.STALE) {
+             stale.incrementAndGet();
+             operations.log("STALE_DISCARDED", event.nodeId(),
+@@ -127,6 +135,7 @@ public class TelemetryProcessor {
+                 "received", received.get(),
+                 "processed", processed.get(),
+                 "duplicatesDiscarded", duplicates.get(),
+-                "staleDiscarded", stale.get());
++                "staleDiscarded", stale.get(),
++                "removedIgnored", removedIgnored.get());
+     }
+ }
+diff --git a/coordinator/src/test/java/com/energia/coordinator/GlobalStateTest.java b/coordinator/src/test/java/com/energia/coordinator/GlobalStateTest.java
+index d1340d6..70d6d2f 100644
+--- a/coordinator/src/test/java/com/energia/coordinator/GlobalStateTest.java
++++ b/coordinator/src/test/java/com/energia/coordinator/GlobalStateTest.java
+@@ -56,4 +56,27 @@ class GlobalStateTest {
+ 
+         assertEquals(0, state.all().size());
+     }
++
++    @Test
++    void noEliminadoNaoVoltaAAparecer() {
++        state.apply("a", 1, SampleData.snapshot("a", 3, 5, 0));
++
++        state.remove("a");
++
++        assertEquals(0, state.all().size());
++        // o contentor continua a correr e a enviar telemetria nova: e ignorada
++        assertEquals(GlobalState.Result.REMOVED, state.apply("a", 2, SampleData.snapshot("a", 3, 5, 0)));
++        state.touch("a");
++        assertEquals(0, state.all().size());
++    }
++
++    @Test
++    void noReadmitidoVoltaComATelemetriaSeguinte() {
++        state.apply("a", 1, SampleData.snapshot("a", 3, 5, 0));
++        state.remove("a");
++
++        state.readmit("a");
++
++        assertEquals(GlobalState.Result.NEW_NODE, state.apply("a", 2, SampleData.snapshot("a", 3, 5, 0)));
++    }
+ }
+diff --git a/coordinator/src/test/java/com/energia/coordinator/TelemetryProcessorTest.java b/coordinator/src/test/java/com/energia/coordinator/TelemetryProcessorTest.java
+index 8bb87f9..14935f1 100644
+--- a/coordinator/src/test/java/com/energia/coordinator/TelemetryProcessorTest.java
++++ b/coordinator/src/test/java/com/energia/coordinator/TelemetryProcessorTest.java
+@@ -46,6 +46,18 @@ class TelemetryProcessorTest {
+                 eq(EventTypes.SURPLUS_DETECTED), anyMap(), isNull());
+     }
+ 
++    @Test
++    void telemetriaDeNoEliminadoEIgnorada() {
++        f.state.remove("node-a");
++
++        f.processor.process(SampleData.telemetry("node-a", 100, SampleData.snapshot("node-a", 3, 8, 3)));
++
++        assertEquals(1L, f.processor.metrics().get("removedIgnored"));
++        assertEquals(0L, f.processor.metrics().get("processed"));
++        assertEquals(null, f.state.get("node-a"));
++        verify(f.publisher, never()).publish(anyString(), anyString(), anyString(), anyMap(), isNull());
++    }
++
+     @Test
+     void atrasadoEDescartadoEOEstadoNaoMuda() {
+         f.processor.process(SampleData.telemetry("node-a", 100, SampleData.snapshot("node-a", 3, 8, 3)));
+diff --git a/docs/contratos-kafka.md b/docs/contratos-kafka.md
+index 22a313c..8e526ea 100644
+--- a/docs/contratos-kafka.md
++++ b/docs/contratos-kafka.md
+@@ -82,6 +82,7 @@ Uma recusa (`accepted=false`) e uma extensao ao enunciado: o no recusa se a bate
+ | `ENERGY_NODE_HEARTBEAT` | No, de 2 em 2 s | `status: "UP"` |
+ | `ENERGY_NODE_UNAVAILABLE` | Coordinator | `nodeId`, `silentMs`, `timeoutMs` |
+ | `ENERGY_NODE_RECOVERED` | Coordinator | `nodeId` |
++| `ENERGY_NODE_REMOVED` | Coordinator, quando um no e eliminado (`DELETE /api/nodes/{nodeId}`) | `nodeId` |
+ 
+ ### energy.central
+ 
+@@ -91,7 +92,12 @@ Uma recusa (`accepted=false`) e uma extensao ao enunciado: o no recusa se a bate
+ | `ENERGY_CENTRAL_RESPONSE` | Central | `requestId`, `nodeId`, `requestedKwh`, `grantedKwh`, `unmetKwh`, `fromProductionKwh`, `fromStorageKwh` |
+ 
+ Tipos **extra** ao enunciado (documentados aqui como pede o enunciado): `ENERGY_NODE_STATE`, `ENERGY_NODE_HEARTBEAT`,
+-`ENERGY_NODE_RECOVERED`, `ENERGY_CENTRAL_REQUEST`, `ENERGY_CENTRAL_RESPONSE`, e a recusa de plano.
++`ENERGY_NODE_RECOVERED`, `ENERGY_NODE_REMOVED`, `ENERGY_CENTRAL_REQUEST`, `ENERGY_CENTRAL_RESPONSE`, e a recusa de plano.
++
++**No eliminado.** Diferente de `UNAVAILABLE` (que recupera sozinho quando o no volta), um no eliminado fica guardado
++na tabela `REMOVED_NODE` do Coordinator. Toda a telemetria e os heartbeats com esse `nodeId` sao ignorados
++(metrica `removedIgnored`), tambem depois de um reinicio do Coordinator. So volta com `POST /api/nodes/{nodeId}/readmit`,
++que o script `novo-no` chama sozinho.
+ 
+ ## 4. Regras de processamento
+ 
+diff --git a/frontend/src/app/api.service.ts b/frontend/src/app/api.service.ts
+index 9ce19b4..eef7af8 100644
+--- a/frontend/src/app/api.service.ts
++++ b/frontend/src/app/api.service.ts
+@@ -10,6 +10,7 @@ import {
+   OperationLog,
+   Polled,
+   PlanView,
++  RemovedNode,
+   StoredAllocation,
+ } from './models';
+ 
+@@ -56,6 +57,10 @@ export class ApiService {
+     );
+   }
+ 
++  pollRemovedNodes(): Observable<Polled<RemovedNode[]>> {
++    return this.poll(() => this.http.get<RemovedNode[]>('/coordinator/api/nodes/removed'));
++  }
++
+   pollCentral(): Observable<Polled<CentralState>> {
+     return this.poll(() => this.http.get<CentralState>('/central/api/state'));
+   }
+@@ -70,6 +75,18 @@ export class ApiService {
+     );
+   }
+ 
++  // ---------------------------------------------------------------- gestão dos nós da rede (Coordinator)
++
++  /** Elimina o nó da rede: deixa de aparecer, mesmo que continue a enviar eventos. */
++  removeNode(nodeId: string): Observable<unknown> {
++    return this.http.delete(`/coordinator/api/nodes/${encodeURIComponent(nodeId)}`);
++  }
++
++  /** Volta a aceitar um nó eliminado; aparece com a próxima telemetria que enviar. */
++  readmitNode(nodeId: string): Observable<unknown> {
++    return this.http.post(`/coordinator/api/nodes/${encodeURIComponent(nodeId)}/readmit`, {});
++  }
++
+   // ---------------------------------------------------------------- gestão de dispositivos de um nó
+ 
+   addDevice(nodeId: string, device: Partial<Device>): Observable<Device> {
+diff --git a/frontend/src/app/dashboard/dashboard.html b/frontend/src/app/dashboard/dashboard.html
+index 3438040..60d5839 100644
+--- a/frontend/src/app/dashboard/dashboard.html
++++ b/frontend/src/app/dashboard/dashboard.html
+@@ -4,6 +4,10 @@
+   <p class="alert err">Coordinator indisponível: {{ error }}</p>
+ }
+ 
++@if (message(); as m) {
++  <p class="alert" [class.ok]="m.ok" [class.err]="!m.ok">{{ m.text }}</p>
++}
++
+ @if (network()?.data; as net) {
+   <section class="cards">
+     <div class="card"><span>Excedente total</span><strong class="pos">{{ net.totalSurplusKw | number: '1.0-2' }} kW</strong></div>
+@@ -21,7 +25,7 @@
+       <thead>
+         <tr>
+           <th>Nó</th><th>Estado</th><th>Prioridade</th><th>Produção (kW)</th><th>Consumo (kW)</th>
+-          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th>
++          <th>Balanço (kW)</th><th>Situação</th><th>Bateria (kWh)</th><th>Visto há</th><th>Acções</th>
+         </tr>
+       </thead>
+       <tbody>
+@@ -36,9 +40,28 @@
+             <td>{{ n.classification === 'SURPLUS' ? 'Excedente' : n.classification === 'DEFICIT' ? 'Défice' : 'Equilibrado' }}</td>
+             <td>{{ n.storedKwh | number: '1.0-2' }} / {{ n.capacityKwh | number: '1.0-2' }}</td>
+             <td>{{ n.lastSeenMsAgo / 1000 | number: '1.0-0' }} s</td>
++            <td class="actions"><button class="danger" (click)="removeNode(n.nodeId)">Eliminar</button></td>
+           </tr>
+         } @empty {
+-          <tr><td colspan="9">Ainda não há nós registados.</td></tr>
++          <tr><td colspan="10">Ainda não há nós registados.</td></tr>
++        }
++      </tbody>
++    </table>
++  </div>
++}
++
++@if (removedNodes()?.data?.length) {
++  <h2>Nós eliminados</h2>
++  <div class="scroll">
++    <table>
++      <thead><tr><th>Nó</th><th>Eliminado em</th><th>Acções</th></tr></thead>
++      <tbody>
++        @for (r of removedNodes()?.data; track r.nodeId) {
++          <tr>
++            <td>{{ r.nodeId }}</td>
++            <td class="small">{{ r.removedAtMillis | date: 'dd/MM HH:mm:ss' }}</td>
++            <td class="actions"><button class="secondary" (click)="readmitNode(r.nodeId)">Readmitir</button></td>
++          </tr>
+         }
+       </tbody>
+     </table>
+diff --git a/frontend/src/app/dashboard/dashboard.ts b/frontend/src/app/dashboard/dashboard.ts
+index 095ac6e..b135d1e 100644
+--- a/frontend/src/app/dashboard/dashboard.ts
++++ b/frontend/src/app/dashboard/dashboard.ts
+@@ -1,8 +1,8 @@
+ import { DatePipe, DecimalPipe } from '@angular/common';
+-import { Component, computed, inject } from '@angular/core';
++import { Component, computed, inject, signal } from '@angular/core';
+ import { toSignal } from '@angular/core/rxjs-interop';
+ import { RouterLink } from '@angular/router';
+-import { ApiService } from '../api.service';
++import { ApiService, describeError } from '../api.service';
+ 
+ /** Painel do Coordinator: estado da rede, plano de alocação, histórico e registo de operações. */
+ @Component({
+@@ -17,6 +17,8 @@ export class Dashboard {
+   protected readonly plan = toSignal(this.api.pollPlan());
+   protected readonly history = toSignal(this.api.pollAllocations(15));
+   protected readonly operations = toSignal(this.api.pollOperations(20));
++  protected readonly removedNodes = toSignal(this.api.pollRemovedNodes());
++  protected readonly message = signal<{ ok: boolean; text: string } | null>(null);
+ 
+   protected readonly metrics = computed(() => {
+     const m = this.network()?.data?.metrics ?? {};
+@@ -25,9 +27,27 @@ export class Dashboard {
+       { label: 'Processados', value: m['processed'] ?? 0 },
+       { label: 'Duplicados descartados', value: m['duplicatesDiscarded'] ?? 0 },
+       { label: 'Atrasados descartados', value: m['staleDiscarded'] ?? 0 },
++      { label: 'Ignorados (nós eliminados)', value: m['removedIgnored'] ?? 0 },
+     ];
+   });
+ 
++  protected removeNode(nodeId: string): void {
++    if (!confirm(`Eliminar o nó ${nodeId} da rede? Deixa de aparecer, mesmo que continue a correr.`)) {
++      return;
++    }
++    this.api.removeNode(nodeId).subscribe({
++      next: () => this.message.set({ ok: true, text: `Nó ${nodeId} eliminado.` }),
++      error: (err) => this.message.set({ ok: false, text: describeError(err) }),
++    });
++  }
++
++  protected readmitNode(nodeId: string): void {
++    this.api.readmitNode(nodeId).subscribe({
++      next: () => this.message.set({ ok: true, text: `Nó ${nodeId} readmitido: aparece quando enviar o próximo estado.` }),
++      error: (err) => this.message.set({ ok: false, text: describeError(err) }),
++    });
++  }
++
+   protected entries(map: Record<string, number> | undefined): { node: string; kw: number }[] {
+     return Object.entries(map ?? {}).map(([node, kw]) => ({ node, kw }));
+   }
+diff --git a/frontend/src/app/models.ts b/frontend/src/app/models.ts
+index 8313861..a2cb43e 100644
+--- a/frontend/src/app/models.ts
++++ b/frontend/src/app/models.ts
+@@ -139,3 +139,8 @@ export interface Polled<T> {
+   data?: T;
+   error?: string;
+ }
++
++export interface RemovedNode {
++  nodeId: string;
++  removedAtMillis: number;
++}
+diff --git a/scripts/novo-no.ps1 b/scripts/novo-no.ps1
+index cbcb920..cbd3869 100644
+--- a/scripts/novo-no.ps1
++++ b/scripts/novo-no.ps1
+@@ -4,7 +4,7 @@
+ # -Port e so a porta no computador. O no aparece sozinho no menu da interface em http://localhost:4200.
+ #
+ # Uso:  .\scripts\novo-no.ps1 -NodeId node-d -Port 8104 [-Priority 3]
+-# Para o remover:  docker rm -f node-d
++# Para o remover:  .\scripts\remover-no.ps1 -NodeId node-d
+ 
+ param(
+     [Parameter(Mandatory = $true)][string]$NodeId,
+@@ -12,6 +12,9 @@ param(
+     [int]$Priority = 3
+ )
+ 
++# O DNS do Docker nao distingue maiusculas: node-D e node-d seriam o mesmo destino para o nginx
++$NodeId = $NodeId.ToLower()
++
+ docker image inspect energia/consumer-node:latest *> $null
+ if ($LASTEXITCODE -ne 0) {
+     Write-Host "A imagem energia/consumer-node nao existe. Corre primeiro: docker compose up -d --build"
+@@ -27,5 +30,11 @@ docker run -d --name $NodeId --restart unless-stopped `
+     energia/consumer-node:latest
+ 
+ if ($LASTEXITCODE -eq 0) {
++    # Se ja existiu um no com este nome e foi eliminado, o Coordinator volta a aceita-lo
++    try {
++        Invoke-RestMethod -Method Post -Uri "http://localhost:8200/api/nodes/$NodeId/readmit" | Out-Null
++    } catch {
++        Write-Host "Aviso: nao foi possivel contactar o Coordinator para readmitir $NodeId (esta a correr?)."
++    }
+     Write-Host "No $NodeId a arrancar em http://localhost:$Port (API) - aparece na interface (http://localhost:4200) em poucos segundos."
+ }
+diff --git a/scripts/novo-no.sh b/scripts/novo-no.sh
+index 1c0ae05..ecad50d 100644
+--- a/scripts/novo-no.sh
++++ b/scripts/novo-no.sh
+@@ -1,9 +1,9 @@
+ #!/bin/sh
+ # Acrescenta um no novo a rede em execucao, sem alterar codigo nem o docker-compose.yml.
+ # Uso: ./scripts/novo-no.sh node-d 8104 [prioridade]
+-# Para o remover: docker rm -f node-d
++# Para o remover: ./scripts/remover-no.sh node-d
+ set -e
+-NODE_ID="${1:?Uso: novo-no.sh <node-id> <porta> [prioridade]}"
++NODE_ID="$(echo "${1:?Uso: novo-no.sh <node-id> <porta> [prioridade]}" | tr '[:upper:]' '[:lower:]')"
+ PORT="${2:?Uso: novo-no.sh <node-id> <porta> [prioridade]}"
+ PRIORITY="${3:-3}"
+ 
+@@ -20,4 +20,8 @@ docker run -d --name "$NODE_ID" --restart unless-stopped \
+   -v "energia_${NODE_ID}-data:/app/data" \
+   energia/consumer-node:latest
+ 
++# Se ja existiu um no com este nome e foi eliminado, o Coordinator volta a aceita-lo
++curl -fsS -X POST "http://localhost:8200/api/nodes/$NODE_ID/readmit" >/dev/null \
++  || echo "Aviso: nao foi possivel contactar o Coordinator para readmitir $NODE_ID"
++
+ echo "No $NODE_ID a arrancar em http://localhost:$PORT (API); aparece na interface em http://localhost:4200"
+diff --git a/scripts/remover-no.ps1 b/scripts/remover-no.ps1
+new file mode 100644
+index 0000000..d1b2827
+--- /dev/null
++++ b/scripts/remover-no.ps1
+@@ -0,0 +1,27 @@
++# Elimina um no da rede: pede ao Coordinator para o eliminar (deixa de aparecer, mesmo que volte a correr)
++# e apaga o contentor. Com -ApagarDados apaga tambem o volume com os dispositivos do no.
++#
++# Uso:  .\scripts\remover-no.ps1 -NodeId node-d [-ApagarDados]
++# Para o voltar a criar com o mesmo nome: .\scripts\novo-no.ps1 -NodeId node-d -Port 8104 (readmite-o sozinho)
++
++param(
++    [Parameter(Mandatory = $true)][string]$NodeId,
++    [switch]$ApagarDados
++)
++
++$NodeId = $NodeId.ToLower()
++
++try {
++    Invoke-RestMethod -Method Delete -Uri "http://localhost:8200/api/nodes/$NodeId" | Out-Null
++    Write-Host "No $NodeId eliminado no Coordinator."
++} catch {
++    Write-Host "Aviso: nao foi possivel contactar o Coordinator (esta a correr?). O no pode voltar a aparecer."
++}
++
++docker rm -f $NodeId *> $null
++Write-Host "Contentor $NodeId apagado (se existia)."
++
++if ($ApagarDados) {
++    docker volume rm "energia_${NodeId}-data" *> $null
++    Write-Host "Volume energia_${NodeId}-data apagado (se existia)."
++}
+diff --git a/scripts/remover-no.sh b/scripts/remover-no.sh
+new file mode 100644
+index 0000000..8d2100f
+--- /dev/null
++++ b/scripts/remover-no.sh
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# Elimina um no da rede: pede ao Coordinator para o eliminar (deixa de aparecer, mesmo que volte a correr)
++# e apaga o contentor. Com --apagar-dados apaga tambem o volume com os dispositivos do no.
++# Uso: ./scripts/remover-no.sh node-d [--apagar-dados]
++NODE_ID="$(echo "${1:?Uso: remover-no.sh <node-id> [--apagar-dados]}" | tr '[:upper:]' '[:lower:]')"
++
++if curl -fsS -X DELETE "http://localhost:8200/api/nodes/$NODE_ID" >/dev/null; then
++  echo "No $NODE_ID eliminado no Coordinator."
++else
++  echo "Aviso: nao foi possivel contactar o Coordinator. O no pode voltar a aparecer."
++fi
++
++docker rm -f "$NODE_ID" >/dev/null 2>&1
++echo "Contentor $NODE_ID apagado (se existia)."
++
++if [ "$2" = "--apagar-dados" ]; then
++  docker volume rm "energia_${NODE_ID}-data" >/dev/null 2>&1
++  echo "Volume energia_${NODE_ID}-data apagado (se existia)."
++fi

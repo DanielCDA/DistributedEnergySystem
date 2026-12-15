@@ -82,6 +82,7 @@ Uma recusa (`accepted=false`) e uma extensao ao enunciado: o no recusa se a bate
 | `ENERGY_NODE_HEARTBEAT` | No, de 2 em 2 s | `status: "UP"` |
 | `ENERGY_NODE_UNAVAILABLE` | Coordinator | `nodeId`, `silentMs`, `timeoutMs` |
 | `ENERGY_NODE_RECOVERED` | Coordinator | `nodeId` |
+| `ENERGY_NODE_REMOVED` | Coordinator, quando um no e eliminado (`DELETE /api/nodes/{nodeId}`) | `nodeId` |
 
 ### energy.central
 
@@ -91,7 +92,12 @@ Uma recusa (`accepted=false`) e uma extensao ao enunciado: o no recusa se a bate
 | `ENERGY_CENTRAL_RESPONSE` | Central | `requestId`, `nodeId`, `requestedKwh`, `grantedKwh`, `unmetKwh`, `fromProductionKwh`, `fromStorageKwh` |
 
 Tipos **extra** ao enunciado (documentados aqui como pede o enunciado): `ENERGY_NODE_STATE`, `ENERGY_NODE_HEARTBEAT`,
-`ENERGY_NODE_RECOVERED`, `ENERGY_CENTRAL_REQUEST`, `ENERGY_CENTRAL_RESPONSE`, e a recusa de plano.
+`ENERGY_NODE_RECOVERED`, `ENERGY_NODE_REMOVED`, `ENERGY_CENTRAL_REQUEST`, `ENERGY_CENTRAL_RESPONSE`, e a recusa de plano.
+
+**No eliminado.** Diferente de `UNAVAILABLE` (que recupera sozinho quando o no volta), um no eliminado fica guardado
+na tabela `REMOVED_NODE` do Coordinator. Toda a telemetria e os heartbeats com esse `nodeId` sao ignorados
+(metrica `removedIgnored`), tambem depois de um reinicio do Coordinator. So volta com `POST /api/nodes/{nodeId}/readmit`,
+que o script `novo-no` chama sozinho.
 
 ## 4. Regras de processamento
 

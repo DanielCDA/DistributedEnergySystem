@@ -10,6 +10,7 @@ import {
   OperationLog,
   Polled,
   PlanView,
+  RemovedNode,
   StoredAllocation,
 } from './models';
 
@@ -56,6 +57,10 @@ export class ApiService {
     );
   }
 
+  pollRemovedNodes(): Observable<Polled<RemovedNode[]>> {
+    return this.poll(() => this.http.get<RemovedNode[]>('/coordinator/api/nodes/removed'));
+  }
+
   pollCentral(): Observable<Polled<CentralState>> {
     return this.poll(() => this.http.get<CentralState>('/central/api/state'));
   }
@@ -68,6 +73,18 @@ export class ApiService {
         plan: this.http.get<NodePlan>(`${this.node(nodeId)}/plan`),
       }),
     );
+  }
+
+  // ---------------------------------------------------------------- gestão dos nós da rede (Coordinator)
+
+  /** Elimina o nó da rede: deixa de aparecer, mesmo que continue a enviar eventos. */
+  removeNode(nodeId: string): Observable<unknown> {
+    return this.http.delete(`/coordinator/api/nodes/${encodeURIComponent(nodeId)}`);
+  }
+
+  /** Volta a aceitar um nó eliminado; aparece com a próxima telemetria que enviar. */
+  readmitNode(nodeId: string): Observable<unknown> {
+    return this.http.post(`/coordinator/api/nodes/${encodeURIComponent(nodeId)}/readmit`, {});
   }
 
   // ---------------------------------------------------------------- gestão de dispositivos de um nó

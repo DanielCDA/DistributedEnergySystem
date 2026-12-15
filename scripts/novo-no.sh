@@ -1,9 +1,9 @@
 #!/bin/sh
 # Acrescenta um no novo a rede em execucao, sem alterar codigo nem o docker-compose.yml.
 # Uso: ./scripts/novo-no.sh node-d 8104 [prioridade]
-# Para o remover: docker rm -f node-d
+# Para o remover: ./scripts/remover-no.sh node-d
 set -e
-NODE_ID="${1:?Uso: novo-no.sh <node-id> <porta> [prioridade]}"
+NODE_ID="$(echo "${1:?Uso: novo-no.sh <node-id> <porta> [prioridade]}" | tr '[:upper:]' '[:lower:]')"
 PORT="${2:?Uso: novo-no.sh <node-id> <porta> [prioridade]}"
 PRIORITY="${3:-3}"
 
@@ -19,5 +19,9 @@ docker run -d --name "$NODE_ID" --restart unless-stopped \
   -p "$PORT:8080" \
   -v "energia_${NODE_ID}-data:/app/data" \
   energia/consumer-node:latest
+
+# Se ja existiu um no com este nome e foi eliminado, o Coordinator volta a aceita-lo
+curl -fsS -X POST "http://localhost:8200/api/nodes/$NODE_ID/readmit" >/dev/null \
+  || echo "Aviso: nao foi possivel contactar o Coordinator para readmitir $NODE_ID"
 
 echo "No $NODE_ID a arrancar em http://localhost:$PORT (API); aparece na interface em http://localhost:4200"

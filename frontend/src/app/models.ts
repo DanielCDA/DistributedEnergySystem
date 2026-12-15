@@ -139,3 +139,8 @@ export interface Polled<T> {
   data?: T;
   error?: string;
 }
+
+export interface RemovedNode {
+  nodeId: string;
+  removedAtMillis: number;
+}

@@ -56,4 +56,27 @@ class GlobalStateTest {
 
         assertEquals(0, state.all().size());
     }
+
+    @Test
+    void noEliminadoNaoVoltaAAparecer() {
+        state.apply("a", 1, SampleData.snapshot("a", 3, 5, 0));
+
+        state.remove("a");
+
+        assertEquals(0, state.all().size());
+        // o contentor continua a correr e a enviar telemetria nova: e ignorada
+        assertEquals(GlobalState.Result.REMOVED, state.apply("a", 2, SampleData.snapshot("a", 3, 5, 0)));
+        state.touch("a");
+        assertEquals(0, state.all().size());
+    }
+
+    @Test
+    void noReadmitidoVoltaComATelemetriaSeguinte() {
+        state.apply("a", 1, SampleData.snapshot("a", 3, 5, 0));
+        state.remove("a");
+
+        state.readmit("a");
+
+        assertEquals(GlobalState.Result.NEW_NODE, state.apply("a", 2, SampleData.snapshot("a", 3, 5, 0)));
+    }
 }

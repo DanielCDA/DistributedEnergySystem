@@ -34,6 +34,7 @@ public class TelemetryProcessor {
     private final AtomicLong processed = new AtomicLong();
     private final AtomicLong duplicates = new AtomicLong();
     private final AtomicLong stale = new AtomicLong();
+    private final AtomicLong removedIgnored = new AtomicLong();
 
     public TelemetryProcessor(DeduplicationService deduplication, GlobalState state,
                               OperationLogService operations, CoordinatorPublisher publisher) {
@@ -56,6 +57,13 @@ public class TelemetryProcessor {
 
         NodeSnapshot snapshot = Json.convert(event.payload(), NodeSnapshot.class);
         GlobalState.Result result = state.apply(event.nodeId(), event.sequence(), snapshot);
+
+        if (result == GlobalState.Result.REMOVED) {
+            // No eliminado: o evento e ignorado (sem registo, para nao encher o log a cada 5 s)
+            removedIgnored.incrementAndGet();
+            deduplication.markProcessed(event.eventId());
+            return;
+        }
 
         if (result == GlobalState.Result.STALE) {
             stale.incrementAndGet();
@@ -127,6 +135,7 @@ public class TelemetryProcessor {
                 "received", received.get(),
                 "processed", processed.get(),
                 "duplicatesDiscarded", duplicates.get(),
-                "staleDiscarded", stale.get());
+                "staleDiscarded", stale.get(),
+                "removedIgnored", removedIgnored.get());
     }
 }
